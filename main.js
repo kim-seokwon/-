@@ -41,7 +41,7 @@ import { makeBrandResolver, calBrandMatch, calBrandValid, CAL_BRAND_ALL, CAL_BRA
 import { calRange, inRange, chipState, undatedList } from './calState.js';
 import { REM_STATUS, REM_PRIORITY, remStatusOf, remStatusPatch, remToggleStatus, isMissingColErr, stepDone, stepStatusAfter, stepToggleStatus, jobDue, openShiftPlan, shiftedMeta } from './todoLink.js';
 import { uploadAlerts, uploadChipsHtml, buildCards, filterCards, cardHtml, reportHtml, detailHtml, kstDay, addDays as arAddDays } from './adReport.js';
-import { buildPanel, sns3Rows, snsSetDetailHtml, excludedNote, brandOfLink } from './adPanel.js';
+import { buildPanel, sns3Rows, snsSetDetailHtml, excludedNote, brandOfLink, AUTO_KILL } from './adPanel.js';
 import { buildWeekly, weekRows, fetchAllPages, snapsLoadState, WEEKLY_VERDICT, WEEKLY_TIERS } from './adWeekly.js';
 import { BASIS_TEXT, OLD_BASIS_TEXT, hasPaidBasis, isPaidOrder, PAID_ORDER_COLS, basisLine, vipMove, vipNoBase, dropRows, normSize, sizeOf, sizeCmp, productSizeTable } from './custAnalysis.js';
 import { mktStatus, mktEmptyText, mktKpiHtml, launchContent, launchHtml } from './mktStatus.js';
@@ -3748,7 +3748,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const saving = this._adrSaving === bid;
             const impact = dirty && chk.ok ? this._adrImpact(bid, chk.value) : '';   // 저장 전 '바뀌면' 한 줄
             const e = chk?.errors || {};
-            return `<tr class="adr-row${dirty ? ' adr-dirty' : ''}"><td class="adr-brand">${this._vesc(b.name)}${own ? '' : ' <span class="mpill gray">기본값</span>'}</td>
+            return `<tr class="adr-row${dirty ? ' adr-dirty' : ''}"><td class="adr-brand">${this._vesc(b.name)}${own ? '' : ' <span class="mpill gray">기본값</span>'}<div class="adr-tierline">${x.on_hold ? '<span class="mpill gray">보류</span> 새 테스트·증액 안 함' : this._vesc(ruleLine(x))}</div></td>
                 ${cell(bid, 'up_max', x.up_max, e.up_max)}${cell(bid, 'stop_over', x.stop_over, e.stop_over)}${cell(bid, 'min_days', x.min_days, e.min_days)}${cell(bid, 'min_spend', x.min_spend, e.min_spend)}
                 <td class="n" data-l="테스트 하루 예산 (원)">${won(x.test_daily_budget)}</td><td class="n" data-l="첫날 조기 중단 배수">×${x.early_mult}</td>
                 </tr>
@@ -4199,7 +4199,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const brand = (flt.brand || []).length === 1 ? flt.brand[0] : null;
         const b = brand && (mockData.brands || []).find(x => this._snsBrandLabel(x.id) === brand);
         this.snsAcc = b ? b.id : '전체';
-        const verdict = { 중단: 'stop', 증액: 'up', 유지: 'keep', 보류: 'none' }[(flt.verdict || [])[0]];
+        const verdict = { 중단: 'stop', 증액: 'up', 유지: 'keep', 테스트: 'test', 보류: 'none' }[(flt.verdict || [])[0]];
         this.snsVerdict = (flt.verdict || []).length === 1 && verdict ? verdict : 'all';
         this.snsActiveOnly = (flt.state || []).length === 1 && flt.state[0] === '가동';
     }
@@ -4533,7 +4533,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     closeSnsDetail() { this.snsMobileDetail = false; this.snsPick = null; this.snsNewsPick = null; this.snsNewsAccount = null; this.requestRender(); }
     setSnsVerdict(k) {
         this.snsVerdict = k || 'all'; this.tblFilt = this.tblFilt || {}; this.tblFilt.sns_ads = this.tblFilt.sns_ads || {};
-        const label = { stop: '중단', up: '증액', keep: '유지', none: '보류' }[this.snsVerdict];
+        const label = { stop: '중단', up: '증액', keep: '유지', test: '테스트', none: '보류' }[this.snsVerdict];
         if (label) this.tblFilt.sns_ads.verdict = [label]; else delete this.tblFilt.sns_ads.verdict;
         this.snsPick = null; this.requestRender();
     }
@@ -8629,9 +8629,11 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         });
         const ads = this._adsBlock();
         const rows = sns3Rows({ groups: ads.groups, posts: ads.posts, accounts: allAccounts, account: '전체' });
-        const verdict = k => ({ up: '증액', keep: '유지', stop: '중단', idle: '집행 없음', none: '보류', wait: '보류', hold: '보류', final: '최종' }[k] || k || '—');
+        const verdict = k => ({ up: '증액', keep: '유지', stop: '중단', idle: '집행 없음', none: '보류', wait: '보류', hold: '보류', test: '테스트', final: '최종' }[k] || k || '—');
+        //  145: 표 판정 칸 — 알약 밑 작은 줄에 증액 +40%/+20%, 테스트 n/2일째
+        const verdictSub = r => r.kind === 'up' && r.set?.step ? `+${r.set.step}%` : r.kind === 'test' && r.set?.testDay ? `${Math.min(r.set.testDay, r.set.testDays)}/${r.set.testDays}일째` : '';
         const snsCopy = v => String(v || '').replaceAll('1명당 비용', '팔로워당 비용').replaceAll('1명당', '팔로워당 비용');
-        const rank = { stop: 0, up: 1, keep: 2, none: 3, idle: 3, wait: 3, hold: 3 };
+        const rank = { stop: 0, up: 1, keep: 2, test: 3, none: 4, idle: 4, wait: 4, hold: 4 };
         const cpfBad = r => r.cpf == null ? (Number(r.spend) > 0 ? Infinity : -1) : Number(r.cpf);
         const allSetRows = rows.setRows.slice().sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9) || cpfBad(b) - cpfBad(a));
         this._snsSideCounts = this._snsCounts(ads, rows);
@@ -8677,7 +8679,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <td class="sns-td-spend"><b>${wonTxt(s.spend3)}</b>${Number(s.spendCum || 0) !== Number(s.spend3 || 0) ? `<small>누적 ${wonTxt(s.spendCum)}</small>` : ''}</td>
                 <td class="sns-td-result"><b>${Number(s.follows3 || 0).toLocaleString()}명</b></td>
                 <td class="sns-td-cpf"><b>${cpfTxt(r)}</b></td>
-                <td class="sns-td-verdict">${isCurrent(r) ? `<span class="sns3-pill ${esc(r.kind)}">${esc(verdict(r.kind))}</span>` : '<span class="sns3-pill off">—</span>'}</td>
+                <td class="sns-td-verdict">${isCurrent(r) ? `<span class="sns3-pill ${esc(r.kind)}">${esc(verdict(r.kind))}</span>${verdictSub(r) ? `<small class="sns3-vsub">${esc(verdictSub(r))}</small>` : ''}` : '<span class="sns3-pill off">—</span>'}</td>
                 <td class="sns-td-actions">${actionButtons(r)}</td></tr>`;
         };
         if (mode === 'active_ads') detailPick = (pick?.type === 'set' && filteredSets.some(r => r.key === pick.key)) ? pick : (filteredSets[0] || null);
@@ -8700,8 +8702,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const archiveRows = this.snsArchiveOpen ? filteredArchive.map(oneRow).join('') : '';
         const sum3 = filteredSets.reduce((a, r) => a + Number(r.set.spend3 || 0), 0);
         const sumY = filteredSets.reduce((a, r) => a + Number(r.set.spendYesterday || 0), 0);
-        const summary = `<div class="sns3-kpis"><div><span>중단</span><b class="bad">${filteredSets.filter(r => r.kind === 'stop').length}</b></div><div><span>증액</span><b class="good">${filteredSets.filter(r => r.kind === 'up').length}</b></div><div><span>유지</span><b>${filteredSets.filter(r => r.kind === 'keep').length}</b></div><div class="sns3-spend-kpi"><span>어제 / 3일 지출</span><b>${wonTxt(sumY)} / ${wonTxt(sum3)}</b></div></div>`;
-        const filters = `<div class="sns3-filters"><select onchange="app.setSnsVerdict(this.value)"><option value="all">모든 판정</option>${[['stop','중단'],['up','증액'],['keep','유지'],['none','보류']].map(([k,l]) => `<option value="${k}"${this.snsVerdict === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
+        const summary = `<div class="sns3-kpis"><div><span>중단</span><b class="bad">${filteredSets.filter(r => r.kind === 'stop').length}</b></div><div><span>증액</span><b class="good">${filteredSets.filter(r => r.kind === 'up').length}</b></div><div><span>유지</span><b>${filteredSets.filter(r => r.kind === 'keep').length}</b></div><div><span>테스트</span><b>${filteredSets.filter(r => r.kind === 'test').length}</b></div><div class="sns3-spend-kpi"><span>어제 / 3일 지출</span><b>${wonTxt(sumY)} / ${wonTxt(sum3)}</b></div></div>`;
+        const filters = `<div class="sns3-filters"><select onchange="app.setSnsVerdict(this.value)"><option value="all">모든 판정</option>${[['stop','중단'],['up','증액'],['keep','유지'],['test','테스트'],['none','보류']].map(([k,l]) => `<option value="${k}"${this.snsVerdict === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
         const trend = detailPick?.type === 'set' ? `<div class="sns3-trend"><b>최근 3일 추이</b>${detailPick.set.daily.slice(-3).map(d => `<div><span>${esc(d.day.slice(5).replace('-', '.'))}</span><span>${wonTxt(d.spend)}</span><span>${Number(d.follows).toLocaleString()}명</span><strong>${d.follows ? Math.round(d.spend / d.follows).toLocaleString() + '원/명' : d.spend ? '∞' : '—'}</strong></div>`).join('') || '<p>일별 수집 대기</p>'}</div>` : '';
         const setDetail = detailPick?.type === 'set' ? `<div class="m3-page">${snsSetDetailHtml(detailPick)}${trend}${actionButtons(detailPick)}<div class="sns3-queue-note">지금은 Meta에 바로 반영하지 않고 실행 요청 큐에 쌓입니다.</div></div>` : '';
         const tableHead = this._thead('sns_ads', [['media','소재','sns-th-media'],['state','상태','sns-th-state'],['name','세트명','sns-th-name'],['brand','브랜드','sns-th-brand'],['target','타겟','sns-th-target'],['period','기간','sns-th-period'],['budget','일예산','sns-th-budget'],['spend','3일 지출','sns-th-spend'],['result','결과','sns-th-result'],['cpf','팔로워당 비용','sns-th-cpf'],['verdict','판정','sns-th-verdict']]);
@@ -8775,7 +8777,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const detail = pickedPost ? `<div class="m3-page sns-post-detail"><h2>${esc(pickedPost.title || pickedPost.snippet || '게시물')}</h2><div class="sns-post-detail-meta"><span>${esc(this._snsBrandLabel(pickedPost.brand_id))}</span><span>${esc(String(pickedPost.published_at || pickedPost.created_at || '').slice(0, 10) || '날짜 미확인')}</span><span>${pickedLinked ? '광고 붙음' : '광고 안 붙음'}</span><span>반응 ${reaction(pickedPost).toLocaleString()}</span></div>${this._photo(pickedPost.thumb || pickedPost.thumbnail_url, 'sns-post-detail-img')}<p>${esc(pickedPost.snippet || '본문 요약이 없습니다.')}</p></div>` : '<div class="m3-none mid">표시할 게시물이 없습니다.</div>';
             return `<section class="m3-list sns-post-list">${mobileHead}${postTabs}<div class="m3-lbar"><div><b>${tab === 'review' ? '리뷰·언급' : '게시물기록'}</b><span>${visiblePosts.length}건</span></div></div>${postFilters ? `<div class="sns3-active-filters">${postFilters}</div>` : ''}<div class="sns-post-tablewrap"><table class="sns-post-table"><thead><tr>${postHead}</tr></thead><tbody>${postRows || '<tr><td colspan="6" class="m3-none">표시할 게시물이 없습니다.</td></tr>'}</tbody></table></div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 게시물 목록</button><b>게시물 상세</b></div>${detail}</section>`;
         }
-        if (mode === 'active_ads') return `<section class="m3-list sns3-tablepane">${mobileHead}${adTabs}<div class="sns3-head"><div><b>${accSel === '전체' ? '전체 브랜드' : esc(selectedBrandSummary?.brand?.label || selectedBrandSummary?.brand?.name || '선택 브랜드')} 광고</b>${headSum ? `<span class="sns3-sum">${esc(headSum)}</span>` : ''}<span>중단 → 증액 → 유지 → 보류 · 같은 판정은 팔로워당 비용이 나쁜 순</span>${this._adrHeadLine(accSel === '전체' ? null : selectedBrandSummary?.brand?.id)}</div>${filters}</div>${this._adrHeadLine(accSel === '전체' ? null : selectedBrandSummary?.brand?.id, 'adr-line-m')}${activeFilters ? `<div class="sns3-active-filters">${activeFilters}</div>` : ''}${excludedNote(ads.groups.excluded) ? `<div class="sns3-ex">${excludedNote(ads.groups.excluded)}</div>` : ''}<div class="sns3-tablewrap"><table class="sns3-table"><thead><tr>${tableHead}<th>작업</th></tr></thead><tbody>${tableRows || '<tr><td colspan="${SNS_ADS_VISIBLE_COLS}" class="m3-none">조건에 맞는 운영 중 광고가 없습니다.</td></tr>'}<tr class="sns-archive-toggle"><td colspan="${SNS_ADS_VISIBLE_COLS}"><button onclick="app.toggleSnsArchive()"><i class="ph ph-caret-${this.snsArchiveOpen ? 'down' : 'right'}"></i> 종료 ${filteredArchive.length}개</button></td></tr>${archiveRows}</tbody></table></div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 광고 목록</button><b>광고 상세</b></div>${setDetail || '<div class="m3-none mid">조건에 맞는 광고가 없습니다.</div>'}</section>`;
+        if (mode === 'active_ads') return `<section class="m3-list sns3-tablepane">${mobileHead}${adTabs}<div class="sns3-head"><div><b>${accSel === '전체' ? '전체 브랜드' : esc(selectedBrandSummary?.brand?.label || selectedBrandSummary?.brand?.name || '선택 브랜드')} 광고</b>${headSum ? `<span class="sns3-sum">${esc(headSum)}</span>` : ''}<span>중단 → 증액 → 유지 → 테스트 → 보류 · 같은 판정은 팔로워당 비용이 나쁜 순</span><span class="adr-line adr-kill">자동끄기: 오늘 지출 ${AUTO_KILL.today.toLocaleString('ko-KR')}원↑ &amp; 팔로워당 ${AUTO_KILL.cpf.toLocaleString('ko-KR')}원↑ → 매시 자동 끔</span>${this._adrHeadLine(accSel === '전체' ? null : selectedBrandSummary?.brand?.id)}</div>${filters}</div>${this._adrHeadLine(accSel === '전체' ? null : selectedBrandSummary?.brand?.id, 'adr-line-m')}${activeFilters ? `<div class="sns3-active-filters">${activeFilters}</div>` : ''}${excludedNote(ads.groups.excluded) ? `<div class="sns3-ex">${excludedNote(ads.groups.excluded)}</div>` : ''}<div class="sns3-tablewrap"><table class="sns3-table"><thead><tr>${tableHead}<th>작업</th></tr></thead><tbody>${tableRows || '<tr><td colspan="${SNS_ADS_VISIBLE_COLS}" class="m3-none">조건에 맞는 운영 중 광고가 없습니다.</td></tr>'}<tr class="sns-archive-toggle"><td colspan="${SNS_ADS_VISIBLE_COLS}"><button onclick="app.toggleSnsArchive()"><i class="ph ph-caret-${this.snsArchiveOpen ? 'down' : 'right'}"></i> 종료 ${filteredArchive.length}개</button></td></tr>${archiveRows}</tbody></table></div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 광고 목록</button><b>광고 상세</b></div>${setDetail || '<div class="m3-none mid">조건에 맞는 광고가 없습니다.</div>'}</section>`;
 
         if (mode === 'weekly') return this._renderSnsWeekly({ ads, coreBrands, accSel, mobileHead, adTabs, esc });
 

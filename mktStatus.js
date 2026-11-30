@@ -14,12 +14,13 @@ const hm = iso => { const ms = Date.parse(iso || ''); if (Number.isNaN(ms)) retu
 export const isCurrentSet = (s, now = Date.now()) => s.status === 'ACTIVE' && (!s.end || new Date(s.end + 'T23:59:59+09:00').getTime() >= now);
 
 //  보류 사유
-export const HOLD_LABEL = { days: '일수 미달', spend: '지출 미달', stale: '수집 지연', auth: '권한오류', error: '최근 수집 오류', partial: '이번 수집 실패', rules: '판정선 없음' };
+export const HOLD_LABEL = { days: '일수 미달', spend: '지출 미달', stale: '수집 지연', auth: '권한오류', error: '최근 수집 오류', partial: '이번 수집 실패', rules: '판정선 없음', onhold: '브랜드 보류' };
 
 //  세트 하나를 대시보드에 올릴 수 있나 — judge() 와 같은 기준(완결 = 어제까지 · 지출 있는 날 수 · 그 합)
 //   반환 { ok, early, hold: 사유 | null, days, spend }
 export function setReadiness(s, rules) {
     if (!rules) return { ok: false, early: false, hold: 'rules', days: 0, spend: 0 };
+    if (rules.on_hold) return { ok: false, early: false, hold: 'onhold', days: 0, spend: 0 };   // 145: 토비 등 보류 브랜드는 할 일에 안 올린다
     const done = (s.daily || []).filter(d => num(d.spend) > 0);
     const days = done.length, spend = done.reduce((a, d) => a + num(d.spend), 0), fol = done.reduce((a, d) => a + num(d.follows), 0);
     const minDays = num(rules.min_days) || 2, minSpend = num(rules.min_spend);
@@ -40,7 +41,7 @@ export function setReadiness(s, rules) {
 export function mktStatus({ ads = {}, ds = null, brand = 'all', now = Date.now() } = {}) {
     const state = ads.state || null;
     const lastOk = state?.last_ok_at || null, checkedAt = ds?.checkedAt || null;
-    const base = { active: 0, judgeable: 0, idle: 0, hold: { days: 0, spend: 0, stale: 0, auth: 0, error: 0, partial: 0, rules: 0, total: 0 },
+    const base = { active: 0, judgeable: 0, idle: 0, hold: { days: 0, spend: 0, stale: 0, auth: 0, error: 0, partial: 0, rules: 0, onhold: 0, total: 0 },
         excluded: { sets: 0, spend: 0, follows: 0, reason: null }, todo: [], lastOk, checkedAt, partialCount: 0 };
     if (!ads.loaded) return { ...base, empty: 'loading' };
     //  자료를 못 받음(카드·상태 실패 또는 일별 실패 → groups 비어 있음) — '할 일 없음'으로 보이면 안 된다

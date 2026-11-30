@@ -3438,6 +3438,8 @@ body:not(.light) .mac-deskboard .glass{
 .sns3-pill.up{color:#059669;background:rgba(5,150,105,.12)}
 .sns3-pill.keep{color:#2563eb;background:rgba(37,99,235,.12)}
 .sns3-pill.stop{color:#dc2626;background:rgba(220,38,38,.12)}
+.sns3-pill.test{color:#7c3aed;background:rgba(124,58,237,.12)}
+.adr-kill{color:#b91c1c!important;font-weight:700}
 .sns3-layout .ap-tog{display:inline-flex;border:.5px solid var(--card-border);border-radius:999px;padding:2px;flex:0 0 auto}
 .sns3-layout .ap-tog button{border:0;background:transparent;color:var(--text-muted);font:inherit;font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;cursor:pointer}
 .sns3-layout .ap-tog button.on{background:var(--text-main);color:var(--bg-card,#fff)}
@@ -6871,3 +6873,8 @@ body[data-density="loose"] .macwin-body table td,body[data-density="loose"] .mac
 .home-orders-block .hk-num{font-size:clamp(1.05rem,1.25vw,1.25rem)}
 @container (max-width:520px){.home-orders-block .hk-grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media screen and (max-width:768px){.home-orders-block .hk-grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.sns3-vsub{display:block;font-size:11px;font-weight:700;color:var(--text-muted);margin-top:2px;white-space:nowrap}
+
+/* 145: 설정 › 광고 판정 기준 — 브랜드 밑 4단 구간 줄 */
+.adr-tierline{font-size:11px;font-weight:600;color:var(--text-muted);margin-top:3px;white-space:normal;max-width:210px;line-height:1.4}

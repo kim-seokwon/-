@@ -16,6 +16,8 @@ export function validateRule(input, base = DEFAULT_RULE) {
         v[k] = n;
     }
     if (!errors.up_max && v.up_max <= 0) errors.up_max = '0보다 커야 합니다';
+    //  145: +40% 구간(up_big_max) 위여야 한다 — DB check(up_big_max < up_max)와 같은 규칙
+    if (!errors.up_max && base?.up_big_max != null && v.up_max <= Number(base.up_big_max)) errors.up_max = `+40% 구간(${Number(base.up_big_max).toLocaleString('ko-KR')}원)보다 커야 합니다`;
     if (!errors.up_max && !errors.stop_over && v.up_max >= v.stop_over) errors.stop_over = '증액선보다 커야 합니다';
     if (!errors.min_days && v.min_days < 1) errors.min_days = '1일 이상';
     if (!errors.min_spend && v.min_spend < 0) errors.min_spend = '0 이상';
@@ -42,7 +44,10 @@ export function ruleImpact({ links = [], daily = [], brands = [], rulesBy = {}, 
 }
 
 //  표 머리용 한 줄 — '증액 ≤1,000 · 유지 ≤1,300'
-export const ruleLine = r => r ? `증액 ≤${Number(r.up_max).toLocaleString('ko-KR')} · 유지 ≤${Number(r.stop_over).toLocaleString('ko-KR')}` : '';
+//  145: 4단계 판정선이면 '+40% ≤499 · +20% ≤700 · 유지 ≤999', 보류 브랜드면 '보류'
+export const ruleLine = r => !r ? '' : r.on_hold ? '보류(새 테스트·증액 안 함)'
+    : r.up_big_max != null ? `+${Number(r.up_big_pct) || 40}% ≤${Number(r.up_big_max).toLocaleString('ko-KR')} · +${Number(r.up_pct) || 20}% ≤${Number(r.up_max).toLocaleString('ko-KR')} · 유지 ≤${Number(r.stop_over).toLocaleString('ko-KR')}${r.test_daily_budget ? ` · 테스트 ${Number(r.test_daily_budget).toLocaleString('ko-KR')}원×${Number(r.min_days) || 2}일` : ''}`
+    : `증액 ≤${Number(r.up_max).toLocaleString('ko-KR')} · 유지 ≤${Number(r.stop_over).toLocaleString('ko-KR')}`;
 
 //  RPC 오류 → 사람 말
 export function saveErrorText(err) {

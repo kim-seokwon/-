@@ -1,7 +1,8 @@
 //  광고 판정판 — 광고세트별 '인스타 팔로우 1명당 비용'으로 증액/유지/중단을 한눈에 (광고리포트 탭 맨 위 카드)
 //   데이터: ad_links(광고→세트 메타) × ad_daily(광고×날짜 지출·팔로우) 를 세트로 합산. 판정선은 ad_report_rules 행에서만 읽는다.
 //   방문당 비용·도달은 보여주지 않는다(사장님 지시 2026-11-16). 화면에 나가는 문자열은 전부 esc().
-import { esc, won, kstDay, addDays } from './adReport.js';
+import { esc, won, kstDay, addDays, upStep } from './adReport.js';
+export { upStep };
 
 const num = v => Number(v) || 0;
 export const PANEL_VERDICT = {
@@ -10,7 +11,22 @@ export const PANEL_VERDICT = {
     stop: { label: '중단', color: '#dc2626', bg: 'rgba(220,38,38,.12)' },
     idle: { label: '집행 없음', color: '#64748b', bg: 'rgba(100,116,139,.12)' },
     none: { label: '판정선 없음', color: '#64748b', bg: 'rgba(100,116,139,.12)' },
+    test: { label: '테스트 중', color: '#7c3aed', bg: 'rgba(124,58,237,.12)' },
+    hold: { label: '보류', color: '#64748b', bg: 'rgba(100,116,139,.18)' },
 };
+//  자동끄기 기준(서버 ad-auto-pause RULE 과 같은 값 — 11-30 사장님 "오늘 기준 6천원 소진 시 팔로우당 2,000원이상")
+export const AUTO_KILL = { today: 6000, cpf: 2000 };
+//  증액 폭(145): up_big_max 이하 = +up_big_pct% · up_max 이하 = +up_pct%. 4단계가 아닌 옛 판정선이면 null.
+//  판정선 한 줄 — 브랜드 머리·오른쪽 상세가 같이 쓴다
+export function ruleText(r) {
+    if (!r) return '판정선 없음';
+    if (r.on_hold) return '보류 — 새 테스트·증액 안 함';
+    const test = r.test_daily_budget ? `테스트 하루 ${won(r.test_daily_budget)}원 × ${num(r.min_days) || 2}일 → ` : '';
+    const up = r.up_big_max != null
+        ? `${won(r.up_big_max)}원 이하 +${num(r.up_big_pct) || 40}% · ${won(r.up_max)}원 이하 +${num(r.up_pct) || 20}%`
+        : `${won(r.up_max)}원 이하 증액`;
+    return `${test}${up} · ${won(r.stop_over)}원까지 유지 · 넘으면 중단`;
+}
 //  브랜드 연결이 비어 있는 광고는 세트명 접두사로 찾는다(ad_links.brand_id 는 인스타 계정 연결이 있어야 채워짐)
 //   접두사는 코드가 아니라 브랜드별 판정선 행(ad_report_rules.ad_prefixes, 115)에서 온다 — brands[].ad_prefixes 로 넘겨받는다.
 //   브랜드 이름(띄어쓰기 뺀 것)은 늘 접두사로 친다. 여러 개 맞으면 가장 긴 접두사가 이긴다.
@@ -22,6 +38,7 @@ export function prefixesOf(b) {
 //  팔로우 0 = 1명당 무한대 → 중단. 지출도 0 이면 판정하지 않는다(그 기간 집행 없음).
 export function panelVerdict(spend, follows, rules) {
     if (!rules) return 'none';
+    if (rules.on_hold) return 'hold';   // 145: 보류는 지출 0이어도 보류(집행 없음보다 먼저)
     if (num(spend) <= 0) return 'idle';
     if (num(follows) <= 0) return 'stop';
     const cpf = num(spend) / num(follows);
@@ -105,6 +122,12 @@ export function buildPanel({ links = [], daily = [], rulesBy = {}, brands = [], 
         if (s.spend <= 0 && s.status !== 'ACTIVE') continue;              // 그 기간 집행도 없고 꺼진 세트는 뺀다
         const g = groups.get(s.brand_id) || { brand_id: s.brand_id, name: nameOf(s.brand_id), rules: rulesBy[s.brand_id] || null, spend: 0, follows: 0, sets: [] };
         s.cpf = cpfOf(s.spend, s.follows); s.kind = panelVerdict(s.spend, s.follows, g.rules);
+        //  테스트 단계(145): 켜진 세트가 시작 후 min_days 를 다 채우지 않았으면 판정하지 않는다 — D{오늘이 며칠째}/{min_days}
+        const need = num(g.rules?.min_days) || 2, today = addDays(yday, 1);
+        if (g.rules && !g.rules.on_hold && s.status === 'ACTIVE' && s.start && s.start > addDays(yday, 1 - need)) {
+            s.kind = 'test'; s.testDay = Math.max(1, Math.round((Date.parse(today) - Date.parse(s.start)) / 864e5) + 1); s.testDays = need;
+        }
+        s.step = s.kind === 'up' ? upStep(s.cpf, g.rules) : null;
         g.spend += s.spend; g.follows += s.follows; g.sets.push(s);
         groups.set(s.brand_id, g);
     }
@@ -118,6 +141,7 @@ export function buildPanel({ links = [], daily = [], rulesBy = {}, brands = [], 
     const out = [...groups.values()].map(g => {
         g.sets.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || String(a.name).localeCompare(String(b.name)); });
         g.cpf = cpfOf(g.spend, g.follows); g.kind = panelVerdict(g.spend, g.follows, g.rules);
+        g.step = g.kind === 'up' ? upStep(g.cpf, g.rules) : null;
         return g;
     }).sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)));
     out.excluded = { sets: ex.sets.size, spend: ex.spend, follows: ex.follows, reason: ex.reason };
@@ -132,7 +156,9 @@ export function excludedNote(ex) {
 const STATUS = { ACTIVE: ['가동', '#059669'], PAUSED: ['꺼짐', '#64748b'], ADSET_PAUSED: ['꺼짐', '#64748b'], CAMPAIGN_PAUSED: ['캠페인 꺼짐', '#64748b'],
     PENDING_REVIEW: ['검토중', '#d97706'], WITH_ISSUES: ['문제', '#dc2626'], DISAPPROVED: ['거절', '#dc2626'], ARCHIVED: ['보관', '#64748b'], DELETED: ['삭제', '#64748b'] };
 const md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '—';
-const badge = k => { const v = PANEL_VERDICT[k] || PANEL_VERDICT.none; return `<span class="ap-badge" style="color:${v.color};background:${v.bg}">${v.label}</span>`; };
+const badge = (k, x = {}) => { const v = PANEL_VERDICT[k] || PANEL_VERDICT.none;
+    const label = k === 'up' && x.step ? `${v.label} +${x.step}%` : k === 'test' && x.testDay ? `${v.label} ${Math.min(x.testDay, x.testDays)}/${x.testDays}일` : v.label;
+    return `<span class="ap-badge" style="color:${v.color};background:${v.bg}">${label}</span>`; };
 //  '자동 중단' — 팔로우당 ₩2,000 넘어 ad-auto-pause 가 끈 세트. 마우스를 올리면 언제·얼마에 껐는지
 export function autoBadge(a) {
     if (!a) return '';
@@ -184,6 +210,7 @@ export const AP_CSS = `<style>
 .ap-sum .ap-sc{font-size:.68rem;color:var(--text-muted);font-variant-numeric:tabular-nums}
 @media (max-width:640px){.ap-sum{grid-template-columns:1fr}.ap-sum a{display:grid;grid-template-columns:1fr auto;align-items:center}.ap-sum .ap-sv{margin:0;grid-row:1/span 2;grid-column:2}}
 .ap-ex{display:inline-block;color:#b45309;font-weight:700}
+.ap-kill{color:#b91c1c;font-weight:700}
 .ap-auto{color:#b91c1c;background:rgba(220,38,38,.12);margin-left:4px}
 .ap-empty{padding:14px;color:var(--text-muted);font-size:.82rem;text-align:center}
 </style>`;
@@ -192,12 +219,13 @@ export function panelHtml({ groups = [], period = 'yesterday', now = Date.now(),
     const yday = addDays(kstDay(now), -1);
     const tog = `<div class="ap-tog">${[['yesterday', '어제'], ['cum', '누적']].map(([k, l]) => `<button class="${period === k ? 'on' : ''}" onclick="app.adPanelPeriod('${k}')">${l}</button>`).join('')}</div>`;
     const head = `<div class="ap-head"><div class="ap-title"><i class="ph ph-user-plus"></i> 광고 판정판 · 팔로우당 비용</div>${loading || error ? '' : tog}</div>
-        <div class="ap-sub">${period === 'yesterday' ? `어제(${md(yday)}) 하루` : `세트 시작일 ~ 어제(${md(yday)})`} · 팔로워 1명 획득비용 = 지출 ÷ 광고로 생긴 인스타 팔로우 · 오늘 수치는 빼고 판정</div>${loading || error || !excludedNote(groups.excluded) ? '' : `<div class="ap-sub">${excludedNote(groups.excluded)}</div>`}`;
+        <div class="ap-sub">${period === 'yesterday' ? `어제(${md(yday)}) 하루` : `세트 시작일 ~ 어제(${md(yday)})`} · 팔로워 1명 획득비용 = 지출 ÷ 광고로 생긴 인스타 팔로우 · 오늘 수치는 빼고 판정</div>
+        <div class="ap-sub ap-kill">자동끄기: 오늘 지출 ${won(AUTO_KILL.today)}원 이상 &amp; 팔로우당 ${won(AUTO_KILL.cpf)}원 이상이면 매시 자동으로 끔 · 새 게시물은 1캠페인·1세트·1광고 링크클릭 테스트 후 판정</div>${loading || error || !excludedNote(groups.excluded) ? '' : `<div class="ap-sub">${excludedNote(groups.excluded)}</div>`}`;
     if (loading) return `${AP_CSS}<div class="glass ap-wrap">${head}<div class="ap-empty">불러오는 중...</div></div>`;
     if (error || !groups.length) return `${AP_CSS}<div class="glass ap-wrap">${head}<div class="ap-empty">${error ? '광고 수치를 불러올 수 없어요.' : '이 기간에 집행된 광고 세트가 없어요.'}</div></div>`;
     const brandHtml = g => {
         const r = g.rules;
-        const rule = r ? `${won(r.up_max)}원 이하 증액 · ${won(r.stop_over)}원까지 유지 · 넘으면 중단` : '판정선 없음';
+        const rule = ruleText(r);
         const rows = g.sets.map(s => {
             const [stt, stc] = STATUS[s.status] || [s.status || '—', '#64748b'];
             return `<tr data-set="${esc(s.adset_id)}">
@@ -208,20 +236,20 @@ export function panelHtml({ groups = [], period = 'yesterday', now = Date.now(),
                 <td>${won(s.spend)}</td>
                 <td>${won(s.follows)}</td>
                 <td class="ap-c">${cpfTxt(s.cpf, s.spend)}</td>
-                <td class="ap-v">${badge(s.kind)}</td>
+                <td class="ap-v">${badge(s.kind, s)}</td>
                 <td class="ap-m"><b>${cpfTxt(s.cpf, s.spend)}</b> · 지출 ${won(s.spend)} · 팔로우 ${won(s.follows)}<br><span style="color:${stc}">${esc(stt)}</span>${autoBadge(s.auto)} · 일예산 ${s.budget != null ? won(s.budget) : '—'} · 종료 ${md(s.end)}</td>
             </tr>`;
         }).join('');
         return `<div class="ap-brand" data-brand="${esc(g.name)}">
-            <div class="ap-bh"><b>${esc(g.name)}</b>${badge(g.kind)}<span class="ap-tot">합계 <strong>${cpfTxt(g.cpf, g.spend)}</strong> · ${won(g.spend)}원 ÷ ${won(g.follows)}명</span>
+            <div class="ap-bh"><b>${esc(g.name)}</b>${badge(g.kind, g)}<span class="ap-tot">합계 <strong>${cpfTxt(g.cpf, g.spend)}</strong> · ${won(g.spend)}원 ÷ ${won(g.follows)}명</span>
                 <div class="ap-rule" style="flex-basis:100%">${esc(rule)}</div></div>
             <table class="ap-t"><thead><tr><th>세트</th><th>상태</th><th>일예산</th><th>종료</th><th>지출</th><th>팔로우</th><th>팔로워당 비용</th><th>판정</th></tr></thead><tbody>${rows}</tbody></table>
         </div>`;
     };
     //  맨 위 브랜드 요약 — 세트가 많아도 브랜드별 판정은 첫 화면에 보이게(누르면 그 브랜드 표로)
-    const count = g => ['up', 'keep', 'stop'].map(k => [k, g.sets.filter(s => s.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${PANEL_VERDICT[k].label} ${n}`).join(' · ');
+    const count = g => ['test', 'up', 'keep', 'stop', 'hold'].map(k => [k, g.sets.filter(s => s.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${PANEL_VERDICT[k].label} ${n}`).join(' · ');
     const sum = `<div class="ap-sum">${groups.map((g, i) => `<a onclick="document.getElementById('ap-b${i}').scrollIntoView({behavior:'smooth',block:'start'})">
-        <div class="ap-sn"><span>${esc(g.name)}</span>${badge(g.kind)}</div>
+        <div class="ap-sn"><span>${esc(g.name)}</span>${badge(g.kind, g)}</div>
         <div class="ap-sv">${cpfTxt(g.cpf, g.spend)}</div>
         <div class="ap-sc">세트 ${g.sets.length}개${count(g) ? ' · ' + count(g) : ''}</div></a>`).join('')}</div>`;
     return `${AP_CSS}<div class="glass ap-wrap">${head}${sum}${groups.map((g, i) => brandHtml(g).replace('<div class="ap-brand"', `<div class="ap-brand" id="ap-b${i}"`)).join('')}</div>`;
@@ -252,12 +280,12 @@ export function snsSetDetailHtml(row) {
     if (!row || row.type !== 'set') return '';
     const s = row.set, g = row.group;
     const [stt, stc] = STATUS[s.status] || [s.status || '—', '#64748b'];
-    const rule = g.rules ? `${won(g.rules.up_max)}원 이하 증액 · ${won(g.rules.stop_over)}원까지 유지 · 넘으면 중단` : '판정선 없음';
-    const line = s.kind === 'up' ? `증액선 ${won(g.rules?.up_max)}원 이하` : s.kind === 'keep' ? `증액선 ${won(g.rules?.up_max)}원 초과 · 중단선 ${won(g.rules?.stop_over)}원 이하` : s.kind === 'stop' ? `중단선 ${won(g.rules?.stop_over)}원 초과` : rule;
-    const why = s.spend <= 0 ? '최근 3일 집행 없음' : s.follows <= 0 ? `최근 3일 지출 ${won(s.spend)}원 · 팔로우 0명 → 중단` : `최근 3일 ${cpfTxt(s.cpf, s.spend)} · ${line} → ${PANEL_VERDICT[s.kind]?.label || '보류'}`;
+    const rule = ruleText(g.rules);
+    const line = s.kind === 'test' ? `테스트 ${Math.min(s.testDay, s.testDays)}/${s.testDays}일째 — ${s.testDays}일 채운 뒤 판정` : s.kind === 'hold' ? '브랜드 보류' : s.kind === 'up' && s.step ? `+${s.step}% 증액 구간` : s.kind === 'up' ? `증액선 ${won(g.rules?.up_max)}원 이하` : s.kind === 'keep' ? `증액선 ${won(g.rules?.up_max)}원 초과 · 중단선 ${won(g.rules?.stop_over)}원 이하` : s.kind === 'stop' ? `중단선 ${won(g.rules?.stop_over)}원 초과` : rule;
+    const why = s.kind === 'test' || s.kind === 'hold' ? `${cpfTxt(s.cpf, s.spend)} · ${line}` : s.spend <= 0 ? '최근 3일 집행 없음' : s.follows <= 0 ? `최근 3일 지출 ${won(s.spend)}원 · 팔로우 0명 → 중단` : `최근 3일 ${cpfTxt(s.cpf, s.spend)} · ${line} → ${PANEL_VERDICT[s.kind]?.label || '보류'}`;
     return `<div class="sns3-detail">
         <div class="m3-big">${esc(s.name)}</div><div class="m3-sub">${esc(g.name)} · 광고 세트</div>
-        <div class="sns3-hero"><div><span>팔로워당 비용</span><strong>${cpfTxt(s.cpf, s.spend)}</strong></div>${badge(s.kind)}</div>
+        <div class="sns3-hero"><div><span>팔로워당 비용</span><strong>${cpfTxt(s.cpf, s.spend)}</strong></div>${badge(s.kind, s)}</div>
         <div class="m3-f"><i class="ph ph-wallet"></i><span class="k">3일 / 누적</span><span class="v">${won(s.spend3)}원 / ${won(s.spendCum)}원</span></div>
         <div class="m3-f"><i class="ph ph-user-plus"></i><span class="k">3일 결과</span><span class="v">팔로우 ${won(s.follows3)}명 · ${cpfTxt(s.cpf3, s.spend3)}/명</span></div>
         <div class="m3-f"><i class="ph ph-pulse"></i><span class="k">상태</span><span class="v" style="color:${stc};font-weight:700">${esc(stt)}</span></div>

@@ -50,6 +50,13 @@ export const VERDICT = {
     wait: { label: '판정 대기', color: '#64748b' }, hold: { label: '보류', color: '#d97706' }, final: { label: '종료', color: '#475569' },
     none: { label: '판정선 없음', color: '#64748b' },
 };
+//  145 증액 단계(%) — 진행표·게시물 카드·판정판 공통. up_big_max 없으면(옛 행) null
+export function upStep(cpf, rules) {
+    if (!rules || cpf == null) return null;
+    if (rules.up_big_max != null && cpf <= num(rules.up_big_max)) return num(rules.up_big_pct) || 40;
+    if (cpf <= num(rules.up_max)) return rules.up_big_max != null ? (num(rules.up_pct) || 20) : null;
+    return null;
+}
 export const cpfOf = (spend, follows) => num(follows) > 0 ? Math.round(num(spend) / num(follows)) : null;
 
 export function judge(card, rules, { state = null, now = Date.now() } = {}) {
@@ -62,6 +69,8 @@ export function judge(card, rules, { state = null, now = Date.now() } = {}) {
     if (!okAt || now - okAt > STALE_HOURS * 36e5) return out('hold', { label: '보류 · 데이터 지연', reason: okAt ? `마지막 성공 수집 ${hm(state.last_ok_at)} (${Math.floor((now - okAt) / 36e5)}시간 전)` : '아직 성공한 수집이 없음' });
     if (card.any_failed) return out('hold', { label: '보류 · 갱신 실패', reason: '이 게시물 광고 중 이번 수집에 실패한 광고가 있음' });
     if (!rules) return out('none', { reason: '이 브랜드 판정선(ad_report_rules)이 없음' });
+    //  145: 브랜드 보류(토비) — 진행 중이면 판정 대신 보류(종료 카드는 아래 최종값 그대로)
+    if (rules.on_hold && card.any_active) return out('hold', { label: '보류 · 브랜드 보류', reason: '이 브랜드는 보류 중 — 새 테스트·증액 안 함' });
 
     const stamp = ` · 수집 ${hm(state.last_ok_at)}`;
     const upMax = num(rules.up_max), stopOver = num(rules.stop_over);
@@ -85,7 +94,9 @@ export function judge(card, rules, { state = null, now = Date.now() } = {}) {
     if (days >= minDays && spend >= minSpend) {
         if (fol === 0) return out('stop', { reason: `${rangeTxt} 완결 ${days}일 · 지출 ${won(spend)}원에 팔로우 0 → 중단 추천${stamp}${tail}`, provisional });
         const k = verdictBy(cpf);
-        return out(k, { cpf, provisional, reason: `${rangeTxt} 완결 ${days}일 · 지출 ${won(spend)}원 ÷ 팔로우 ${won(fol)} = ${won(cpf)}원 ${sign[k]} → ${VERDICT[k].label}${stamp}${tail}` });
+        const step = k === 'up' ? upStep(cpf, rules) : null;   // 145: +40% / +20%
+        const lab = step ? `증액 추천 +${step}%` : VERDICT[k].label;
+        return out(k, { cpf, provisional, step, label: lab, reason: `${rangeTxt} 완결 ${days}일 · 지출 ${won(spend)}원 ÷ 팔로우 ${won(fol)} = ${won(cpf)}원 ${step ? `≤ ${won(cpf <= num(rules.up_big_max) ? rules.up_big_max : upMax)}원` : sign[k]} → ${lab}${stamp}${tail}` });
     }
     // 1일차 조기 중단: 하루 예산을 다 쓰고 (팔로우 0 또는 1명당 > 종료선 × early_mult) — 표시만
     const budget = num(rules.test_daily_budget);
