@@ -6940,3 +6940,34 @@ body[data-density="loose"] .macwin-body table td,body[data-density="loose"] .mac
 .sns-fresh-bar .fix{font-weight:600}
 .sns-fresh-bar .note{color:var(--text-muted);font-size:.74rem}
 .sns-fresh-bar .sns-news-retry{margin-top:8px}
+
+/* 경쟁 브랜드 게시물·팔로워 비교(12-03 사용성 리뷰 ⑤): 계정 목록 좁게, 오른쪽(사진·비교) 넓게 */
+@media (min-width:1101px){
+  .m3.sns3-layout.comp-wide:not(.no-side){grid-template-columns:var(--pane-side,200px) 300px minmax(0,1fr)}
+  .m3.sns3-layout.comp-wide.no-side{grid-template-columns:300px minmax(0,1fr)}
+}
+/* 901~1100: 왼쪽 분류는 접고 목록 + 넓은 오른쪽 두 칸(고르기 전에도 오른쪽이 비지 않음) */
+@media (min-width:901px) and (max-width:1100px){
+  .m3.sns3-layout.comp-wide:not(.no-side),.m3.sns3-layout.comp-wide.no-side{grid-template-columns:260px minmax(0,1fr)}
+  .m3.sns3-layout.comp-wide>.m3-side{display:none}
+  .m3.sns3-layout.comp-wide>.m3-doc{display:flex;position:static;width:auto;box-shadow:none}
+}
+.comp-tools{display:flex;gap:6px;align-items:center;padding:6px 12px;border-bottom:.5px solid var(--card-border)}
+.comp-tools .comp-q{flex:1;min-width:0}
+.comp-tools .comp-default{font-size:11px;color:var(--text-muted);white-space:nowrap}
+.comp-tools .comp-reset,.comp-tools .comp-see{border:.5px solid var(--card-border);background:transparent;border-radius:7px;font-size:12px;padding:4px 8px;cursor:pointer;white-space:nowrap}
+.comp-tools .comp-see{display:none}
+.comp-pick{display:flex;gap:8px;align-items:center;text-align:left;width:100%;border:0;border-bottom:.5px solid var(--card-border);border-radius:0;background:transparent;box-shadow:none;font:inherit;color:inherit;padding:8px 12px;cursor:pointer}.comp-pick.on{background:rgba(37,99,235,.05)}
+.comp-pick>i{font-size:18px;color:var(--text-muted)}.comp-pick.on>i{color:var(--accent,#2563eb)}
+.comp-pick span{display:flex;flex-direction:column;min-width:0}.comp-pick small{color:var(--text-muted);font-size:11px}
+.comp-follow{padding:14px 18px 80px;overflow:auto}
+.comp-ftable-wrap{overflow:auto;margin-top:14px}
+.comp-ftable{width:100%;border-collapse:collapse;font-size:13px}
+.comp-ftable th,.comp-ftable td{padding:7px 8px;border-bottom:.5px solid var(--card-border);text-align:left;white-space:nowrap}
+.comp-ftable th.sort{cursor:pointer;user-select:none}.comp-ftable th.sort.on{color:var(--accent,#2563eb)}
+.comp-ftable td.n{text-align:right;font-variant-numeric:tabular-nums}.comp-ftable td.up{color:#16a34a}.comp-ftable td.down{color:#dc2626}
+.comp-ftable td small{display:block;color:var(--text-muted);font-size:11px}
+.comp-ftable tr.own{background:rgba(37,99,235,.04)}
+.comp-kind{font-size:11px;padding:2px 6px;border-radius:6px;background:rgba(100,116,139,.12)}.comp-kind.own{background:rgba(37,99,235,.12);color:var(--accent,#2563eb)}
+.sns-growth-legend .pick i{height:3px}
+@media (max-width:900px){.comp-tools .comp-see{display:inline-block}}

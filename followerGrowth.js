@@ -35,7 +35,7 @@ export async function loadFollowerSnapshots(supabase, since, pageSize = 1000) {
 const snapMaps = (rows, key) => {
     const out = new Map();
     for (const row of rows || []) {
-        const id = String(row?.[key] || ''), day = ymd(row?.snap_date), followers = Number(row?.followers);
+        const id = String(row?.[key] || ''), day = ymd(row?.snap_date), raw = row?.followers, followers = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
         if (!id || !day || !Number.isFinite(followers)) continue;
         if (!out.has(id)) out.set(id, new Map());
         out.get(id).set(day, followers);
@@ -81,3 +81,23 @@ export function buildFollowerGrowth({ ownAccounts = [], ownSnapshots = [], compe
     return { days: period, start, end, dates, own: own.lines, competitors: comp.lines, median: baseline, insufficient: [...own.insufficient, ...comp.insufficient] };
 }
 
+
+//  팔로워 비교 표(12-03 사용성 리뷰 — 경쟁 브랜드 '팔로워 비교' 탭). 한 계정 = 한 줄.
+//  end 는 비교 기준일(그래프와 같은 날). 그날 기록이 없으면 그 전 가장 가까운 기록을 '현재'로 쓰고 기준일을 따로 적는다.
+//  기간 증가는 시작일·기준일 기록이 둘 다 있을 때만 — 없으면 null(자료 부족), 0 으로 채우지 않는다.
+export function followerTable({ accounts = [], snapshots = [], idKey = 'competitor_id', kind = 'competitor', days = 7, end = '' } = {}) {
+    const period = days === 30 ? 30 : 7;
+    const maps = snapMaps(snapshots, idKey);
+    const last = ymd(end) || [...maps.values()].flatMap(m => [...m.keys()]).sort().at(-1) || '';
+    const start = last ? addDays(last, -period) : '';
+    return (accounts || []).filter(a => a && a.active !== false).map(a => {
+        const id = String(a.id || ''), m = maps.get(id) || new Map();
+        const label = String(a.label || a.username || a.name || a.handle || '이름 없음');
+        const dayAt = [...m.keys()].filter(d => !last || d <= last).sort().at(-1) || '';
+        const followers = dayAt ? m.get(dayAt) : null;
+        const s = start && m.has(start) ? m.get(start) : null, e = last && m.has(last) ? m.get(last) : null;
+        const delta = Number.isFinite(s) && Number.isFinite(e) ? e - s : null;
+        const pct = delta !== null && s > 0 ? delta / s * 100 : null;
+        return { id, label, kind, handle: a.handle || a.username || '', brand_id: a.brand_id || null, followers: Number.isFinite(followers) ? followers : null, asOf: dayAt, delta, pct };
+    });
+}

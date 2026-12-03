@@ -52,7 +52,7 @@ import { buildPanel, sns3Rows, snsSetDetailHtml, excludedNote, brandOfLink, AUTO
 import { buildWeekly, weekRows, fetchAllPages, snapsLoadState, WEEKLY_VERDICT, WEEKLY_TIERS } from './adWeekly.js';
 import { BASIS_TEXT, OLD_BASIS_TEXT, hasPaidBasis, isPaidOrder, PAID_ORDER_COLS, basisLine, vipMove, vipNoBase, dropRows, normSize, sizeOf, sizeCmp, productSizeTable } from './custAnalysis.js';
 import { mktStatus, mktEmptyText, mktKpiHtml, launchContent, launchHtml } from './mktStatus.js';
-import { buildFollowerGrowth, loadFollowerSnapshots } from './followerGrowth.js';
+import { buildFollowerGrowth, loadFollowerSnapshots, followerTable } from './followerGrowth.js';
 import { DEFAULT_RULE as ADR_DEFAULT, validateRule, ruleChanged, ruleImpact, ruleLine, saveErrorText as adrSaveErrorText, RULE_FIELDS as ADR_FIELDS, fieldValueText as adrVal, logChange as adrLogChange, undoableIds as adrUndoable } from './adRuleEdit.js';
 import { formatOf as insightFormat, productOf as insightProduct, weekdayOf as insightWeekday, firstLineOf as insightFirstLine, attrTable as insightAttrTable, brandSentences as insightBrandSentences } from './supabase/functions/_shared/ad-insight.js';
 import { groupShipments, shipSummary, courierShort, trackUrl, optionText } from './csShipments.js';
@@ -4520,7 +4520,9 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const mid = this.macMode ? this._midNav(this.currentView === 'news' ? 'news' : 'sns') : '';
         const raw = this._snsSideHtml || '';
         const side = !mid ? raw : raw ? raw.replace(/^<aside class="m3-side sns3-filter-side">/, m => m + mid) : `<aside class="m3-side sns3-filter-side sns3-mid-only">${mid}</aside>`;
-        return `<div class="m3 sns3-layout${side ? '' : ' no-side'}${this.snsMobileDetail ? ' detail' : ''}">${side}${inner}</div>`;
+        //  경쟁 브랜드 게시물·팔로워 비교(12-03 ⑤): 목록 좁게 · 오른쪽 넓게 — 렌더가 그때만 켠다
+        const wide = this._snsShellCls || ''; this._snsShellCls = '';
+        return `<div class="m3 sns3-layout${wide ? ' ' + wide : ''}${side ? '' : ' no-side'}${this.snsMobileDetail ? ' detail' : ''}">${side}${inner}</div>`;
     }
     setSnsMode(k) {
         const previousMode = this.snsMode;
@@ -4550,11 +4552,13 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     setSnsPostTab(k) { this.snsPostTab = k === 'review' ? 'review' : 'own'; this.snsPick = null; this.requestRender(); }
     //  경쟁 브랜드 — 인스타 계정 / 자사몰 상품 탭
     _compTabs() {
-        const t = this.compTab === 'sku' ? 'sku' : 'ig';
-        return `<div class="csku-tabs">${[['ig', '인스타 계정'], ['sku', '자사몰 상품']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" onclick="app.setCompTab('${k}')">${l}</button>`).join('')}</div>`;
+        const t = this._compTabKey();
+        return `<div class="csku-tabs">${[['posts', '게시물'], ['followers', '팔로워 비교'], ['sku', '자사몰 상품']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" onclick="app.setCompTab('${k}')">${l}</button>`).join('')}</div>`;
     }
+    //  경쟁 브랜드 탭(12-03 사용성 리뷰): 게시물 · 팔로워 비교 · 자사몰 상품. 옛 값 'ig' = 게시물
+    _compTabKey() { return ['followers', 'sku'].includes(this.compTab) ? this.compTab : 'posts'; }
     setCompTab(t) {
-        this.compTab = t === 'sku' ? 'sku' : 'ig'; this.snsMobileDetail = false;
+        this.compTab = ['followers', 'sku'].includes(t) ? t : 'posts'; this.snsMobileDetail = false;
         if (this.compTab === 'sku' && !this._cskuLoaded && !this._cskuLoading) this.loadCompSku();
         this.requestRender();
     }
@@ -4635,6 +4639,33 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         return shell(mid, right);
     }
     setSnsIndustryView(k) { this.snsIndustryView = ['all','today','empty'].includes(k) ? k : 'all'; this.snsNewsAccount = null; this.snsMobileDetail = false; this.requestRender(); }
+    compSet(k, v, ev) {
+        if (k === 'q') {
+            this.compQ = String(v || ''); this.snsNewsAccount = null; clearTimeout(this._compQT);
+            if (ev && ev.isComposing) return;   // 한글 조합 중엔 다시 그리지 않는다(조합이 끊긴다) — compositionend 에서 다시 부른다
+            this._compQT = setTimeout(() => {
+                // 다시 그리면 입력칸이 새로 만들어진다 → 포커스·커서를 옮겨 준다(검색 중 입력이 끊기지 않게)
+                const a = document.activeElement, had = a && a.classList && a.classList.contains('comp-q');
+                const pos = had ? a.selectionStart : null;
+                this.render();
+                if (had) { const el = [...document.querySelectorAll('.comp-q')].find(x => x.offsetParent); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { } } }
+            }, 250);
+            return;
+        }
+        if (k === 'sort') this.compSort = ['recent', 'today', 'name'].includes(v) ? v : 'recent';
+        this.requestRender();
+    }
+    compTogglePick(id) {
+        const cur = new Set(this.compFollowPick || this._compDefaultPick || []);
+        id = String(id); cur.has(id) ? cur.delete(id) : cur.size < 8 && cur.add(id);
+        this.compFollowPick = [...cur]; this.requestRender();
+    }
+    compPickReset() { this.compFollowPick = null; this.requestRender(); }
+    compFollowSortBy(col) {
+        const cur = this.compFollowSort || { col: 'pct', dir: 'desc' };
+        this.compFollowSort = { col, dir: cur.col === col && cur.dir === 'desc' ? 'asc' : 'desc' }; this.requestRender();
+    }
+    compFollowKind(v) { this.compFollowKindF = ['own', 'competitor'].includes(v) ? v : ''; this.requestRender(); }
     setSnsGrowthDays(days) { this.snsGrowthDays = Number(days) === 30 ? 30 : 7; this.requestRender(); }
     setSnsPaperView(k) { this.snsPaperView = ['all','today','past'].includes(k) ? k : 'all'; this.snsMobileDetail = false; this.requestRender(); }
     setSnsAcc(k) {
@@ -5909,13 +5940,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <div class="dt-sec">귀속(브랜드·사업부)별</div>${sumBy(e => e.company || '귀속 미지정').map(li).join('') || empty}
                 ${has ? `<div class="dt-sec">결제 법인별</div>${sumBy(e => e.entity || '법인 미지정').map(li).join('') || empty}` : ''}`, '');
         }
-        if (view === 'sales') {
-            const brand = this.salesViewBrand && this.salesViewBrand !== 'ALL' ? this.salesViewBrand : '전체 브랜드';
-            const period = [this.salesViewYear, this.salesViewMonth && this.salesViewMonth !== 'ALL' ? `${this.salesViewMonth}월` : '전체 월'].filter(Boolean).join(' · ');
-            return wrap('매출 요약', '매출 보기', `
-                ${f('브랜드', brand)}${f('기간', period || '전체 기간')}
-                <div class="dt-sec">보는 법</div><div class="dt-memo">가운데에서 브랜드와 기간을 고르면 같은 기준으로 정산 자료가 바뀝니다.</div>`, '');
-        }
+        // ⑤ 매출은 칸(브랜드×월)을 고르기 전엔 상세 칸을 두지 않는다 — 브랜드·기간만 되풀이하던 빈 칸 대신 표를 넓게 쓴다.
+        if (view === 'sales') return '';
         if (view === 'analysis') {
             const names = this._analysisBrandNames();
             const brand = this.analysisBrand && names.includes(this.analysisBrand) ? this.analysisBrand : (names[0] || '브랜드 미선택');
@@ -8440,7 +8466,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         return out;
     }
 
-    _snsFollowerGrowthPanel() {
+    _snsFollowerGrowthPanel(opt = {}) {
         const esc = s => this._vesc(s);
         const days = this.snsGrowthDays === 30 ? 30 : 7;
         if (!this._igLoaded) return `<section class="sns-growth"><div class="sns-growth-head"><div><b>팔로워 증가속도 비교</b><span>자사와 경쟁사를 같은 증가율 축으로 비교합니다</span></div></div><div class="sns-growth-empty">자사 팔로워 기록을 불러오는 중...</div></section>`;
@@ -8467,7 +8493,13 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             points.forEach((p, i) => { if (!Number.isFinite(p.value)) { open = false; return; } d += `${open ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`; open = true; });
             return d;
         };
-        const competitorPaths = model.competitors.map(line => `<path class="sns-growth-peer" d="${path(line.points)}"/>`).join('');
+        //  고른 경쟁사만 색 선으로(팔로워 비교 탭), 나머지는 회색 배경선 — 중앙값은 전체 경쟁사 기준 그대로
+        const pick = Array.isArray(opt.pick) ? opt.pick.map(String) : null;
+        const pickColors = ['#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#dc2626', '#2563eb', '#0f766e'];
+        const picked = pick ? model.competitors.filter(l => pick.includes(String(l.id))) : [];
+        const competitorPaths = model.competitors.filter(l => !picked.includes(l)).map(line => `<path class="sns-growth-peer" d="${path(line.points)}"/>`).join('')
+            + picked.map((line, i) => `<path class="sns-growth-own pick" style="--line:${pickColors[i % 8]}" d="${path(line.points)}"/>`).join('');
+        const pickLegend = picked.map((line, i) => `<span class="pick"><i style="--line:${pickColors[i % 8]}"></i>${esc(line.label)}</span>`).join('');
         const ownPaths = model.own.map((line, i) => {
             const tone = this._snsBrandTone(line.brand_id, line.label), color = tone.color;
             return `<path class="sns-growth-own" style="--line:${color}" d="${path(line.points)}"/>`;
@@ -8480,7 +8512,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const ownLegend = model.own.map(line => { const color = this._snsBrandTone(line.brand_id, line.label).color; return `<span><i style="--line:${color}"></i>${esc(line.label)}</span>`; }).join('');
         const shortageOwn = model.insufficient.filter(x => x.kind === 'own').length, shortageComp = model.insufficient.filter(x => x.kind === 'competitor').length;
         const shortage = (shortageOwn || shortageComp) ? `<div class="sns-growth-short">자료 부족: ${[shortageOwn ? `자사 ${shortageOwn}` : '', shortageComp ? `경쟁사 ${shortageComp}` : ''].filter(Boolean).join(' · ')}계정 — 시작·종료 기록 또는 기준 팔로워 없음</div>` : '';
-        return `<section class="sns-growth">${head}<div class="sns-growth-chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${days}일 팔로워 증가율 비교 차트"><g class="sns-growth-grid">${grid}</g>${competitorPaths}${medianPath ? `<path class="sns-growth-median" d="${medianPath}"/>` : ''}${ownPaths}</svg><div class="sns-growth-y">${yLabels}</div><div class="sns-growth-dates"><span>${esc(model.start.slice(5).replace('-', '/'))}</span><span>${esc(model.end.slice(5).replace('-', '/'))}</span></div></div><div class="sns-growth-legend">${ownLegend}<span class="peer"><i></i>경쟁사 ${model.competitors.length}계정</span><span class="median"><i></i>경쟁사 중앙값</span></div>${shortage}</section>`;
+        return `<section class="sns-growth">${head}<div class="sns-growth-chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${days}일 팔로워 증가율 비교 차트"><g class="sns-growth-grid">${grid}</g>${competitorPaths}${medianPath ? `<path class="sns-growth-median" d="${medianPath}"/>` : ''}${ownPaths}</svg><div class="sns-growth-y">${yLabels}</div><div class="sns-growth-dates"><span>${esc(model.start.slice(5).replace('-', '/'))}</span><span>${esc(model.end.slice(5).replace('-', '/'))}</span></div></div><div class="sns-growth-legend">${ownLegend}${pickLegend}<span class="peer"><i></i>경쟁사 ${picked.length ? `그 외 ${model.competitors.length - picked.length}` : model.competitors.length}계정</span><span class="median"><i></i>경쟁사 중앙값</span></div>${shortage}</section>`;
     }
 
     // SNS>광고>주간 소재 — 세트(소재)별 주간 팔로워당 비용과 판정 이력. ad_daily 날짜별 원본을 화면에서 주로 묶는다(DB 쓰기 없음).
@@ -8552,10 +8584,47 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const items = [['dashboard','대시보드'],['ads','광고현황'],['posts','게시물기록'],['followers','팔로워'],['industry','동종업계'],['news','뉴스']];
         return `<div class="sns3-mobile-nav">${items.map(([k,l]) => `<button class="${active === k ? 'on' : ''}" onclick="app.setSnsMode('${k}')">${l}</button>`).join('')}</div>`;
     }
+    //  경쟁 브랜드 > 팔로워 비교(12-03 사용성 리뷰): 왼쪽 기간 · 가운데 계정 고르기(검색) · 오른쪽 고른 계정만 그래프+표
+    _renderCompFollowers(mobileNav) {
+        const esc = s => this._vesc(s), days = this.snsGrowthDays === 30 ? 30 : 7;
+        const won = n => Number.isFinite(n) ? Math.round(n).toLocaleString('ko-KR') : '-';
+        const md = k => k ? `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}` : '';
+        this._snsSideHtml = `<aside class="m3-side sns3-filter-side"><div class="m3-h">기간</div>${[7, 30].map(d => `<button class="sns-brand-nav${days === d ? ' on' : ''}" onclick="app.setSnsGrowthDays(${d})" style="--bc:#64748b"><i></i><span><b>최근 ${d}일</b><small>기간 시작 대비 증가</small></span></button>`).join('')}</aside>`;
+        const head = n => `<div class="m3-lbar"><div><b>팔로워 비교</b><span>${n}</span></div></div>`;
+        if (!this._newsLoaded) return `<section class="m3-list">${mobileNav}${head('불러오는 중')}</section><section class="m3-doc"><div class="m3-none mid">팔로워 기록을 불러오는 중...</div></section>`;
+        if (this._newsError) return `<section class="m3-list">${mobileNav}${head('불러오지 못함')}</section><section class="m3-doc"><div class="m3-none mid sns-news-fail"><b>경쟁사 팔로워 기록을 불러오지 못했습니다</b><p>저장된 자료는 그대로 있습니다.</p><button class="sns-news-retry" onclick="app.retryNews()">다시 시도</button></div></section>`;
+        const ownAccounts = (this.igAccounts || []).map(a => ({ ...a, label: a.username ? `@${a.username}` : this._snsBrandLabel(a.brand_id) }));
+        const end = buildFollowerGrowth({ ownAccounts, ownSnapshots: this.igSnapshots || [], competitors: this.competitors || [], competitorSnapshots: this.compSnaps || [], days }).end;
+        const comp = followerTable({ accounts: this.competitors || [], snapshots: this.compSnaps || [], idKey: 'competitor_id', kind: 'competitor', days, end });
+        const own = followerTable({ accounts: ownAccounts, snapshots: this.igSnapshots || [], idKey: 'account_id', kind: 'own', days, end });
+        //  기본 = 팔로워 많은 경쟁사 5곳. 사장님이 고르면 그 계정만(최대 8)
+        this._compDefaultPick = [...comp].filter(r => r.followers != null).sort((a, b) => b.followers - a.followers).slice(0, 5).map(r => r.id);
+        const isDefault = !Array.isArray(this.compFollowPick);
+        const pick = (isDefault ? this._compDefaultPick : this.compFollowPick).filter(id => comp.some(r => r.id === id));
+        const q = (this.compQ || '').trim().toLowerCase();
+        const listRows = comp.filter(r => !q || `${r.label} ${r.handle}`.toLowerCase().includes(q)).sort((a, b) => (pick.includes(b.id) - pick.includes(a.id)) || ((b.followers ?? -1) - (a.followers ?? -1)));
+        const pctTxt = r => r.pct == null ? '자료 부족' : `${r.pct > 0 ? '+' : ''}${r.pct.toFixed(1)}%`;
+        const list = listRows.map(r => `<button class="m3-r comp-pick${pick.includes(r.id) ? ' on' : ''}" onclick="app.compTogglePick('${esc(r.id)}')"><i class="ph ${pick.includes(r.id) ? 'ph-check-square' : 'ph-square'}"></i><span><b>${esc(r.label)}</b><small>${r.handle ? '@' + esc(r.handle) + ' · ' : ''}${r.followers == null ? '기록 없음' : won(r.followers)} · ${days}일 ${esc(pctTxt(r))}</small></span></button>`).join('')
+            || compEmptyHtml(compEmpty({ accounts: (this.competitors || []).length, filtered: !!q, filterLabel: `검색어 ${(this.compQ || '').trim()}`, clearOn: "app.compSet('q','')", checkFresh: false, fresh: {}, what: '계정' }), esc);
+        const mid = `${head(`고른 ${pick.length} / 경쟁사 ${comp.length}계정 · 최대 8`)}<div class="comp-tools"><input class="csku-q comp-q" placeholder="계정·핸들 검색" value="${esc(this.compQ || '')}" oninput="app.compSet('q',this.value,event)" oncompositionend="app.compSet('q',this.value)">${isDefault ? '<span class="comp-default">기본: 팔로워 많은 5곳</span>' : '<button class="comp-reset" onclick="app.compPickReset()">기본으로</button>'}<button class="comp-see" onclick="app.snsMobileDetail=true;app.requestRender()">비교 보기</button></div><div class="m3-rows">${list}</div>`;
+        //  표: 자사 전부 + 고른 경쟁사 — 구분 거르기 · 열 정렬
+        const kf = this.compFollowKindF || '', so = this.compFollowSort || { col: 'pct', dir: 'desc' };
+        const rows = [...own, ...comp.filter(r => pick.includes(r.id))].filter(r => !kf || r.kind === kf);
+        const key = { label: r => r.label, followers: r => r.followers, delta: r => r.delta, pct: r => r.pct }[so.col] || (r => r.pct);
+        rows.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; const c = typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y; return so.dir === 'asc' ? c : -c; });
+        const th = (col, l) => `<th class="sort${so.col === col ? ' on ' + so.dir : ''}" onclick="app.compFollowSortBy('${col}')">${l}${so.col === col ? (so.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
+        const kindSel = `<select class="csku-f${kf ? ' on' : ''}" onchange="app.compFollowKind(this.value)"><option value="">구분 전체</option><option value="own"${kf === 'own' ? ' selected' : ''}>자사</option><option value="competitor"${kf === 'competitor' ? ' selected' : ''}>경쟁사</option></select>`;
+        const table = `<div class="comp-ftable-wrap"><table class="comp-ftable"><thead><tr><th>${kindSel}</th>${th('label', '계정')}${th('followers', '팔로워')}${th('delta', `${days}일 증가`)}${th('pct', '증가율')}<th>기준일</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.kind}"><td>${r.kind === 'own' ? '<span class="comp-kind own">자사</span>' : '<span class="comp-kind">경쟁사</span>'}</td><td><b>${esc(r.label)}</b>${r.kind !== 'own' && r.handle ? `<small>@${esc(r.handle)}</small>` : ''}</td><td class="n">${r.followers == null ? '-' : won(r.followers)}</td><td class="n">${r.delta == null ? '-' : (r.delta > 0 ? '+' : '') + won(r.delta)}</td><td class="n ${r.pct > 0 ? 'up' : r.pct < 0 ? 'down' : ''}">${esc(pctTxt(r))}</td><td>${esc(md(r.asOf)) || '-'}</td></tr>`).join('') || '<tr><td colspan="6" class="m3-none">조건에 맞는 계정이 없습니다</td></tr>'}</tbody></table></div><p class="csku-note">증가율 = ${days}일 전 기록 대비. 시작일·기준일 기록이 둘 다 없으면 '자료 부족'(0으로 채우지 않음). 기준일 ${esc(md(end)) || '-'}.</p>`;
+        const right = `<div class="m3-page comp-follow">${this._snsFollowerGrowthPanel({ pick })}${table}</div>`;
+        return `<section class="m3-list">${mobileNav}${mid}</section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 계정 고르기</button><b>팔로워 비교</b></div>${right}</section>`;
+    }
+
     // SNS>동종업계 3단 — 경쟁사 계정 | 중복 없는 게시물 격자. 계정 추가·수정·삭제는 기존 메서드를 그대로 쓴다.
     renderSnsNews() {
         const mobileNav = this._snsTopNav('industry') + this._compTabs();
-        if (this.compTab === 'sku') return this._renderCompSku(mobileNav);
+        if (this._compTabKey() === 'sku') return this._renderCompSku(mobileNav);
+        if (this._compTabKey() === 'followers') { this._snsShellCls = 'comp-wide'; return this._renderCompFollowers(mobileNav); }
+        this._snsShellCls = 'comp-wide';
         this._snsSideHtml = `<aside class="m3-side sns3-filter-side"><div class="m3-h">계정 분류</div><button class="sns-brand-nav on"><i style="--bc:#64748b"></i><span><b>전체 계정</b></span></button></aside>`;
         if (!this._newsLoaded) return `<section class="m3-list">${mobileNav}<div class="m3-lbar"><div><b>동종업계</b><span>불러오는 중</span></div></div></section><section class="m3-doc"><div class="m3-none mid">경쟁사 계정을 불러오는 중...</div></section>`;
         //  P0-01: 못 불러온 것과 자료가 없는 것을 섞지 않는다 — 실패는 0계정이 아니라 '수집 실패 + 다시 시도'
@@ -8596,7 +8665,11 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const c = comps.get(id) || {}; return { id, name: c.name || (posts[0]?.meta || {}).name || c.handle || '계정 미확인', handle: c.handle || '', posts };
         }).sort((a, b) => String(b.posts[0]?.published_at || '').localeCompare(String(a.posts[0]?.published_at || '')));
         const industryView = this.snsIndustryView || 'all';
-        const visibleAccounts = accounts.filter(a => industryView === 'today' ? a.posts.some(isToday) : industryView === 'empty' ? !a.posts.length : true);
+        const compQ = (this.compQ || '').trim().toLowerCase(), compSort = this.compSort || 'recent';
+        const qHit = a => !compQ || `${a.name} ${a.handle}`.toLowerCase().includes(compQ);
+        const visibleAccounts = accounts.filter(a => (industryView === 'today' ? a.posts.some(isToday) : industryView === 'empty' ? !a.posts.length : true) && qHit(a));
+        if (compSort === 'name') visibleAccounts.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
+        else if (compSort === 'today') visibleAccounts.sort((a, b) => b.posts.filter(isToday).length - a.posts.filter(isToday).length || String(b.posts[0]?.published_at || '').localeCompare(String(a.posts[0]?.published_at || '')));
         const account = visibleAccounts.find(a => a.id === String(this.snsNewsAccount)) || visibleAccounts[0] || null;
         const industryRows = [
             ['all','전체 계정',accounts.length], ['today',fresh.stale ? `${md(todayKey)} 게시` : '오늘 게시',accounts.filter(a => a.posts.some(isToday)).length], ['empty','게시물 없음',accounts.filter(a => !a.posts.length).length],
@@ -8604,7 +8677,6 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this._snsSideHtml = `<aside class="m3-side sns3-filter-side"><div class="m3-h">계정 분류</div>${industryRows.map(([k,l,n]) => `<button class="sns-brand-nav${industryView === k ? ' on' : ''}" onclick="app.setSnsIndustryView('${k}')" style="--bc:#64748b"><i></i><span><b>${l}</b><small>${n}계정</small></span></button>`).join('')}</aside>`;
         const accountList = visibleAccounts.map(a => `<div class="sns-news-account-row${account === a ? ' on' : ''}"><button class="m3-r sns-news-row sns-news-account" onclick="app.selectSnsNewsAccount('${esc(a.id)}')"><b>${esc(a.name)}</b><div class="sub"><span>${a.handle ? '@' + esc(a.handle) + ' · ' : ''}${fresh.stale ? md(todayKey) : '오늘'} ${a.posts.filter(isToday).length}건 · 최근 ${esc(stamp(a.posts[0]) || '게시물 없음')}</span></div></button><button title="핸들 고치기" onclick="app.editCompetitorHandle('${esc(a.id)}')"><i class="ph ph-pencil-simple"></i></button><button title="삭제" onclick="app.delCompetitor('${esc(a.id)}')"><i class="ph ph-trash"></i></button></div>`).join('');
         const list = kind === 'brands' ? accountList : rows.map((x, i) => `<button class="m3-r sns-news-row${selected === x ? ' on' : ''}" onclick="app.selectSnsNews(${i})"><b>${esc(x.title || String(x.snippet || '').slice(0, 70))}</b><div class="sub"><span>${esc(source(x))}${stamp(x) ? ` · ${esc(stamp(x))}` : ''}</span></div></button>`).join('');
-        const growthPanel = this._snsFollowerGrowthPanel();
         const h0 = this.compSyncHealth || {};
         const freshBar = fresh.alert ? `<div class="sns-fresh-bar"><b><i class="ph ph-warning-circle"></i> ${fresh.unknown ? '경쟁사 인스타 수집 상태 확인 불가' : fresh.stale ? `경쟁사 인스타 수집 멈춤 — 마지막 수집 ${esc(md(fresh.lastDay) || '기록 없음')}${fresh.days ? ` · ${fresh.days}일째` : ''}` : `경쟁사 인스타 수집 실패 — 최근 실행에서 ${h0.tried || h0.failed}계정 모두 못 읽음`}</b><p>${esc(fresh.cause)}</p>${fresh.fix ? `<p class="fix">할 일: ${esc(fresh.fix)}</p>` : ''}<p class="note">${fresh.unknown ? '아래 숫자가 오늘 기준인지 확인할 수 없습니다. 다시 확인을 눌러 주세요.' : fresh.stale ? '아래 숫자는 마지막 수집일 기준입니다. 수집이 살아나면 자동으로 오늘 기준으로 돌아갑니다.' : `아래 숫자는 ${esc(md(fresh.lastDay))}까지 읽은 것입니다. 다음 실행에서도 실패하면 내일부터 마지막 수집일 기준으로 바뀝니다.`}</p><button class="sns-news-retry" onclick="app.retryNews()"${this._newsLoading ? ' disabled' : ''}>${this._newsLoading ? '확인 중...' : '수집 상태 다시 확인'}</button></div>` : '';
         const todayTop = accounts.map(a => ({ ...a, today: a.posts.filter(isToday).length })).filter(a => a.today).sort((a, b) => b.today - a.today).slice(0, 8);
@@ -8616,7 +8688,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <h2>${esc(selected.title || '제목 없음')}</h2>${this._photo(selected.thumb, 'sns-news-photo')}
             ${selected.snippet ? `<p>${esc(selected.snippet)}</p>` : '<p class="m3-none">본문 요약이 없습니다.</p>'}
             ${safeUrl ? `<a class="mbtn pri" href="${esc(safeUrl)}" target="_blank" rel="noopener">원문 안전하게 열기 <i class="ph ph-arrow-square-out"></i></a>` : ''}</article>` : `<div class="m3-page">${summary}<div class="sns3-queue-note">${kind === 'brands' ? '가운데 계정을 선택하면 중복 없는 게시물을 날짜별로 봅니다.' : '가운데 기사를 선택하면 출처·요약·원문 링크를 확인할 수 있습니다.'}</div></div>`);
-        return `<section class="m3-list">${mobileNav}<div class="m3-lbar"><div><b>경쟁사 계정</b><span>${visibleAccounts.length}계정</span></div><button class="m3-new" onclick="app.addCompetitor()" title="핸들 추가"><i class="ph ph-plus"></i> 핸들 추가</button></div><div class="m3-rows">${freshBar}${growthPanel}${list || compEmptyHtml(compEmpty({ accounts: (this.competitors || []).length || accounts.length, filtered: industryView !== 'all', filterLabel: ({ today: fresh.stale ? md(todayKey) + ' 게시' : '오늘 게시', empty: '게시물 없음' })[industryView], fresh, checkFresh: industryView === 'today', what: '계정' }), esc)}</div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 계정 목록</button>${account ? '<b>계정 게시물</b>' : '<b>동종업계 요약</b>'}</div>${detail}</section>`;
+        return `<section class="m3-list">${mobileNav}<div class="m3-lbar"><div><b>경쟁사 계정</b><span>${visibleAccounts.length}계정</span></div><button class="m3-new" onclick="app.addCompetitor()" title="핸들 추가"><i class="ph ph-plus"></i> 핸들 추가</button></div><div class="comp-tools"><input class="csku-q comp-q" placeholder="계정·핸들 검색" value="${esc(this.compQ || '')}" oninput="app.compSet('q',this.value,event)" oncompositionend="app.compSet('q',this.value)"><select class="csku-f" onchange="app.compSet('sort',this.value)">${[['recent', '최근 게시순'], ['today', `${fresh.stale ? md(todayKey) : '오늘'} 게시 많은 순`], ['name', '이름순']].map(([k, l]) => `<option value="${k}"${compSort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div><div class="m3-rows">${freshBar}${list || compEmptyHtml(compEmpty({ accounts: (this.competitors || []).length || accounts.length, filtered: industryView !== 'all' || !!compQ, clearOn: compQ ? "app.compSet('q','');app.setSnsIndustryView('all')" : '', filterLabel: compQ ? `검색어 ${this.compQ.trim()}` : ({ today: fresh.stale ? md(todayKey) + ' 게시' : '오늘 게시', empty: '게시물 없음' })[industryView], fresh, checkFresh: industryView === 'today', what: '계정' }), esc)}</div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 계정 목록</button>${account ? '<b>계정 게시물</b>' : '<b>동종업계 요약</b>'}</div>${detail}</section>`;
     }
 
     renderSnsMorning() {
