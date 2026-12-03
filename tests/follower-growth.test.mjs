@@ -71,7 +71,8 @@ test('30일 전환과 KST 날짜축, DB 동적 행·읽기 전용 조회 계약'
     assert.match(main, /setSnsGrowthDays\(days\)/);
     assert.match(main, /buildFollowerGrowth\(\{[\s\S]*?this\.igAccounts[\s\S]*?this\.competitors/);
     assert.match(main, /loadFollowerSnapshots\(this\.supabase, snapSince\)/);
-    assert.match(main, /sns-growth-y/);
+    assert.match(main, /sgr-bar/);   // 12-03 선 그래프 → 증가율 순위 막대(중앙값 점선)
+    assert.match(main, /sgr-med/);
     assert.doesNotMatch(main.slice(main.indexOf('_snsFollowerGrowthPanel()'), main.indexOf('_snsTopNav(', main.indexOf('_snsFollowerGrowthPanel()'))), /하이헤이호|로하이|토비/);
 });
 

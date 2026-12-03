@@ -32,6 +32,19 @@ export const stageLine = t => {
     const rem = remaining(t);
     return [done.join(' · '), rem.length ? `${rem.join('·')} 대기` : ''].filter(Boolean).join(' · ');
 };
+//  ⑧ 진행 중인 건이 지금 어디서 멈춰 있나 — 수거 → 검품 → 교환출고/환불 순서로 첫 '안 끝난' 단계 하나.
+//  완료 건·단계 칸이 없는 DB 는 null. 단계가 다 끝났는데 상태만 '완료'가 아니면 '완료 처리 대기'.
+export const WAIT = ['수거 대기', '검품 대기', '교환출고 대기', '환불 대기', '완료 처리 대기'];
+export const waitingAt = t => {
+    if (!t || viewStatus(t) === '완료') return null;
+    if (!hasStages(t) && !LEGACY_STATUS.includes(t.status)) return null;
+    const st = c => stageOf(t, STAGES.find(s => s.c === c));
+    if (['대기', '수거접수', null, undefined].includes(st('pickup'))) return '수거 대기';
+    if ([null, undefined, '대기'].includes(st('inspect'))) return '검품 대기';
+    if (st('reship') === '대기') return '교환출고 대기';
+    if (st('refund') === '대기') return '환불 대기';
+    return '완료 처리 대기';
+};
 export const overdue = (t, today) => viewStatus(t) !== '완료' && !!t?.next_action_on && String(t.next_action_on).slice(0, 10) < today;
 
 //  화면에서 고칠 수 있는 칸만, 허용된 값만. 아니면 null. 서버 ④ 규칙(단계가 움직이면 접수→처리중)을 미리 반영

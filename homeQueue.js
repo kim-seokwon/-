@@ -45,7 +45,7 @@ export function todayQueue({ today, cs = [], companies = [], preOrders = [], pre
     (cs || []).filter(t => viewStatus(t) !== '완료').forEach(t => {
         const due = ymd(t.next_action_on);
         out.push({
-            grp: isRefundWaiting(t) ? '환불 대기' : 'CS',
+            grp: isRefundWaiting(t) ? '환불 전' : 'CS',
             title: [t.kind || 'CS', t.customer_name, t.product_name].filter(Boolean).join(' · ') || (t.order_no || 'CS'),
             owner: assigneeLabel(companies, t) || '미지정',
             age: daysBetween(ymd(t.occurred_on || t.created_at), today),

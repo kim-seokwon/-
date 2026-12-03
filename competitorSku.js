@@ -14,7 +14,7 @@ export const sortLaunches = ls => [...new Set(ls)].sort((a, b) => launchRank(b) 
 export function filterSku(rows, f = {}) {
     const q = String(f.q || '').trim().toLowerCase();
     return rows.filter(r => (!f.shop || r.shop === f.shop) && (!f.cat || r.category === f.cat)
-        && (!f.launch || launchOf(r) === f.launch) && (!f.fresh || r.is_new)
+        && (!f.launch || (Array.isArray(f.launch) ? f.launch.includes(launchOf(r)) : launchOf(r) === f.launch)) && (!f.fresh || r.is_new)
         && (!q || String(r.name || '').toLowerCase().includes(q)));
 }
 

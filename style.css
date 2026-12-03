@@ -6917,7 +6917,7 @@ body[data-density="loose"] .macwin-body table td,body[data-density="loose"] .mac
 .csku-pivot thead th{font-size:12px;color:var(--text-muted);font-weight:600}
 .csku-pivot tr.on{background:rgba(37,99,235,.08)}
 .csku-pivot td button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-decoration:underline dotted}
-@media (max-width:900px){.csku-q{width:110px}.csku-table td:nth-child(6),.csku-table th:nth-child(6){display:none}}
+@media (max-width:900px){.csku-q{width:110px}.csku-table:not(.csku-shops) td:nth-child(6),.csku-table:not(.csku-shops) th:nth-child(6){display:none}}
 .csku-pivot tfoot th,.csku-pivot tfoot td{border-top:1px solid var(--card-border);border-bottom:0}
 .csku-pivot td.on{background:rgba(37,99,235,.16);border-radius:4px}
 .colf-date .colf-b{display:flex;flex-direction:column;gap:4px}
@@ -6971,3 +6971,49 @@ body[data-density="loose"] .macwin-body table td,body[data-density="loose"] .mac
 .comp-kind{font-size:11px;padding:2px 6px;border-radius:6px;background:rgba(100,116,139,.12)}.comp-kind.own{background:rgba(37,99,235,.12);color:var(--accent,#2563eb)}
 .sns-growth-legend .pick i{height:3px}
 @media (max-width:900px){.comp-tools .comp-see{display:inline-block}}
+/* ⑧ CS 지금 단계 · ⑦ 생산 관리 보기 전환 */
+.cs-wait{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:rgba(14,165,233,.12);color:#0284c7}
+.it-pills.ven-mode{margin-bottom:2px}
+/* 팔로워 증가속도 — 순위 막대(12-03) */
+.sgr-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.sgr-row{display:grid;grid-template-columns:minmax(110px,190px) 1fr 92px;align-items:center;gap:10px;font-size:13px;min-height:26px}
+.sgr-name{display:flex;align-items:center;gap:6px;min-width:0}
+.sgr-name b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgr-row.own .sgr-name b{font-weight:700}
+.sgr-name em{font-style:normal;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(37,99,235,.1);color:#2563eb;flex:none}
+.sgr-track{position:relative;height:14px;background:rgba(148,163,184,.10);border-radius:4px}
+.sgr-bar{position:absolute;top:2px;bottom:2px;border-radius:3px;background:var(--line);min-width:2px}
+.sgr-row.competitor .sgr-bar{opacity:.75}
+.sgr-zero{position:absolute;top:-2px;bottom:-2px;width:1px;background:rgba(100,116,139,.45)}
+.sgr-med{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed #f59e0b}
+.sgr-val{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
+.sgr-val b{font-variant-numeric:tabular-nums}
+.sgr-val small{font-size:11px;color:var(--text-muted)}
+.sgr-note{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:11.5px;color:var(--text-muted)}
+.sgr-key-med{display:inline-block;width:14px;height:0;border-top:2px dashed #f59e0b;vertical-align:middle;margin-right:5px}
+@media (max-width:600px){.sgr-row{grid-template-columns:96px 1fr 70px;gap:6px;font-size:12px}}
+.cs-stg-line .cs-wait{padding:0 6px;font-size:10.5px;line-height:16px}
+/* CS 표: 창이 좁으면 상품 칸이 0폭으로 눌려 행이 세로로 늘어났다 → 최소 폭 + 가로 스크롤 */
+.sales3 .it-tbl:has(.cs-order-no){min-width:880px}
+.sales3 .it-scroll:has(.cs-order-no){overflow-x:auto}
+/* 경쟁사 자사몰 상품 — 몰 × 출시 시즌 개수표(12-03) */
+.csku-view{margin:4px 12px 6px}
+.csku-rule{font-size:11.5px;color:var(--text-muted);margin:2px 12px 8px;line-height:1.45}
+.csku-shops td,.csku-shops th{text-align:right;white-space:nowrap}
+.csku-shops td:first-child,.csku-shops th:first-child{text-align:left}
+.csku-shops td button{all:unset;cursor:pointer;position:relative;display:inline-block;min-width:34px;padding:2px 4px;border-radius:4px;font-variant-numeric:tabular-nums}
+.csku-shops td button:hover{background:rgba(37,99,235,.1);color:#2563eb}
+.csku-shops td.cur{background:rgba(37,99,235,.06);font-weight:700}
+.csku-shops td.cur button i{position:absolute;left:0;bottom:0;height:2px;background:#2563eb;border-radius:2px}
+.csku-shops td.z{color:var(--text-muted);opacity:.5}
+.csku-shops tr.sum td{font-weight:700;border-bottom:2px solid var(--card-border)}
+.csku-shops td.shop{font-weight:600}
+/* 경쟁사 수집 경고 — 좁은 목록 칸에선 한 줄로 접는다(12-03) */
+details.sns-fresh-bar.compact{padding:6px 10px;margin:6px 8px}
+details.sns-fresh-bar.compact summary{cursor:pointer;font-size:12px;font-weight:700;list-style:none;display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.sns-fresh-bar.compact summary::-webkit-details-marker{display:none}
+details.sns-fresh-bar.compact summary small{margin-left:auto;font-weight:500;opacity:.7}
+details.sns-fresh-bar.compact[open] summary small{display:none}
+details.sns-fresh-bar.compact p{font-size:11.5px;margin:6px 0 0}
+.comp-all-row b{display:flex;gap:6px;align-items:center}
+.sns-news-post .comp-acc{display:block;font-style:normal;font-size:11px;font-weight:700;color:#2563eb;margin-bottom:2px}
