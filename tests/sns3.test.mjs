@@ -69,7 +69,7 @@ test('광고 정리: 운영 중만 기본, 판정 순서와 공용 필터를 유
 });
 
 test('뉴스 정리: 경쟁사 계정별 묶음, 중복 제거, 날짜 구분과 게시물 격자', () => {
-    for (const token of ['const dedupKey', 'selectSnsNewsAccount', 'sns-news-account', 'sns-news-grid', "['오늘','어제','이번 주']", '중복 제외'])
+    for (const token of ['const dedupKey', 'selectSnsNewsAccount', 'sns-news-account', 'sns-news-grid', 'compBandOrder(fresh.stale, todayKey)', '중복 제외'])
         assert.ok(main.includes(token), token);
 });
 
@@ -167,7 +167,7 @@ test('광고현황은 브랜드 | 광고표 | 첫 광고 상세의 실제 3단�
 });
 
 test('반려4: 광고표 핵심열은 겹침 없는 너비를 쓰고 뉴스 오늘은 KST 하나로 세다', () => {
-    for (const token of ['const todayKey = kstYMD()', 'const isToday = x => dayKey(x) === todayKey', 'raw.filter(x => kindOf(x) === \'brands\' && isToday(x))', 'a.posts.filter(isToday).length'])
+    for (const token of ['const realToday = kstYMD()', 'const isToday = x => dayKey(x) === todayKey', 'raw.filter(x => kindOf(x) === \'brands\' && isToday(x))', 'a.posts.filter(isToday).length'])
         assert.ok(main.includes(token), token);
     assert.match(main, /sns-brand-chip/);
     assert.match(style, /grid-template-columns:164px minmax\(0,1fr\) 380px/);

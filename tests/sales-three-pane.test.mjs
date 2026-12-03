@@ -118,7 +118,7 @@ test('개편 1단계: 전역 판매는 대분류만, 배송상태는 가운데 �
     assert.doesNotMatch(main, /order-view-tabs[^\n]*취소·반품·교환/);
     assert.match(main, /class="sales-mobile-work"/);
     assert.match(main, /const tabRows = \(pg\.rows \|\| \[\]\)\.filter\(o => filter === 'all'/);
-    assert.match(main, /const locallyNarrowed = tabRows\.length !== \(pg\.rows \|\| \[\]\)\.length \|\| rows\.length !== tabRows\.length/);
+    assert.match(main, /const locallyNarrowed = !!planSub \|\| tabRows\.length !== \(pg\.rows \|\| \[\]\)\.length \|\| rows\.length !== tabRows\.length/);
     assert.match(main, /const pageTotal = locallyNarrowed \? rows\.length : pg\.total/);
     assert.match(css, /\.sales3 \.ord-tbl \.ordrow\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/);
     assert.match(css, /\.sales3 \.table-container:has\(>\.ord-tbl\)\{overflow-x:hidden!important\}/);

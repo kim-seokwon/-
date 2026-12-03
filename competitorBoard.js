@@ -205,3 +205,74 @@ export function unreachableHandles(logs, { now = Date.now() } = {}) {
     for (const u of d.unreachable) if (u && u.handle) out.set(String(u.handle), String(u.reason || ''));
     return out;
 }
+
+// ── 수집 신선도 ─────────────────────────────────────
+//  ig:competitors 최근 로그 1건 + 마지막 성공 1건 → 멈췄는지·며칠째·왜(실패 사유 대표 1개).
+//  화면은 '오늘 0건'을 정상처럼 보이지 않게, 멈췄으면 마지막 수집일 기준으로 센다.
+export function compSyncHealth(lastLogs, okLogs, o = {}) {
+    const last = (lastLogs || [])[0] || null, ok = (okLogs || [])[0] || null;
+    const d = (last && last.detail) || {};
+    const reasons = (Array.isArray(d.failed) ? d.failed : []).map(f => String((f && f.reason) || '')).filter(Boolean);
+    const cnt = {}; reasons.forEach(r => { cnt[r] = (cnt[r] || 0) + 1; });
+    const reason = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || '';
+    const tried = Number(d.tried) || 0, okCount = Number(d.ok) || 0;
+    //  마지막 실행이 한 계정이라도 읽었으면(부분 성공) 그날도 수집된 날이다
+    const okRow = ok && (ok.result == null || ok.result === 'ok' || Number((ok.detail || {}).ok) > 0) ? ok.run_at : null;
+    const lastRunOk = last && (last.result === 'ok' || okCount > 0) ? last.run_at : null;
+    const lastOk = [okRow, lastRunOk].filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;   // 둘 중 최신
+    //  전건 실패 = 시도했는데 하나도 못 읽음
+    const allFail = !!(last && last.result !== 'ok' && okCount === 0 && (tried > 0 || reasons.length > 0));
+    return { logErr: !!o.logErr, lastRun: last ? last.run_at : null, lastResult: last ? last.result : null, lastOk,
+        reason, failed: reasons.length, tried, okCount, allFail };
+}
+//  원인 문구 — 사유 원문을 사람이 할 일로 바꾼다
+export function compStopCause(reason) {
+    const r = String(reason || '');
+    if (/#10\b|does not have permission/i.test(r)) return { cause: '메타 앱에서 다른 계정 조회 권한이 빠졌습니다(오류 #10). 우리 계정 수집은 정상입니다.', fix: '메타 개발자 앱 → 앱 검수 → 권한에서 Instagram 비즈니스 계정 조회(business_discovery) 권한 상태를 확인' };
+    if (/#190|token|expired|session/i.test(r)) return { cause: '메타 접속 토큰이 만료됐습니다.', fix: '설정 → 인스타 연결에서 다시 연결' };
+    if (/#4\b|#17\b|#32\b|limit/i.test(r)) return { cause: '메타 호출 한도에 걸렸습니다. 보통 몇 시간 뒤 자동으로 풀립니다.', fix: '' };
+    return { cause: r ? `수집 오류: ${r.slice(0, 80)}` : '최근 수집 기록이 없습니다.', fix: '' };
+}
+//  stale = 숫자 기준일을 마지막 수집일로 옮겨야 함(이틀 넘게 못 읽었거나, 어제부터 전건 실패).
+//  alert = 띠를 띄움 — stale 이거나, 오늘이라도 마지막 실행이 전건 실패면 바로 알린다.
+export function compFreshness(h, todayYmd) {
+    const allFail = !!(h && h.allFail);
+    //  수집 기록 조회 자체가 실패 = 상태 미확인(정상으로 단정 금지)
+    if (h && h.logErr) return { stale: false, alert: true, unknown: true, allFail: false, lastDay: '', days: 0, cause: '수집 기록을 읽지 못해 지금 수집이 되는지 확인할 수 없습니다.', fix: '' };
+    if (!h || !h.lastOk) { const on = !!(h && h.lastRun); return { stale: on, alert: on, allFail, lastDay: '', days: 0, ...compStopCause(h && h.reason) }; }
+    const lastDay = kstYmd(Date.parse(h.lastOk));
+    const days = Math.round((Date.parse(`${todayYmd}T00:00:00+09:00`) - Date.parse(`${lastDay}T00:00:00+09:00`)) / DAY);
+    const stale = days >= 2 || (days >= 1 && allFail);
+    return { stale, alert: stale || allFail, allFail, lastDay, days, ...compStopCause(h.reason) };
+}
+//  게시물 날짜 묶음 — 기준일(평소 오늘, 멈췄으면 마지막 수집일)에서 며칠 전인지. '이번 주' 같은 뭉뚱그림 대신 실제 구간.
+export function compBand(key, refYmd, stale) {
+    if (!key) return '날짜 미확인';
+    const days = Math.round((Date.parse(`${refYmd}T00:00:00+09:00`) - Date.parse(`${key}T00:00:00+09:00`)) / DAY);
+    const md = `${Number(refYmd.slice(5, 7))}/${Number(refYmd.slice(8, 10))}`;
+    if (days < 0 && stale) return `${md} 이후`;   // 기준일 뒤에 잡힌 글을 기준일로 묶지 않는다
+    if (days <= 0) return stale ? `${md}(마지막 수집일)` : '오늘';
+    if (days === 1) return stale ? `${md} 하루 전` : '어제';
+    return days <= 6 ? '그 전 7일 안' : '7일보다 전';
+}
+export function compBandOrder(stale, refYmd) {
+    const md = refYmd ? `${Number(refYmd.slice(5, 7))}/${Number(refYmd.slice(8, 10))}` : '';
+    return [...(stale ? [`${md} 이후`, `${md}(마지막 수집일)`, `${md} 하루 전`] : ['오늘', '어제']), '그 전 7일 안', '7일보다 전', '날짜 미확인'];
+}
+
+//  ⑩ 빈 화면 원인 — 연결 안 됨 / 수집 멈춤 / 조건 때문 / 진짜 없음 을 갈라 문장 하나 + 버튼 하나
+//  ctx: { accounts, filtered, filterLabel, fresh, what }
+export function compEmpty(ctx = {}) {
+    const what = ctx.what || '게시물';
+    if (!ctx.accounts) return { kind: 'none-linked', why: '등록된 경쟁사 계정이 없습니다.', act: { label: '핸들 추가', on: 'app.addCompetitor()' } };
+    const f = ctx.fresh || {}, chk = ctx.checkFresh !== false;   //  수집 상태가 이 목록 판단에 쓰이는가
+    //  성공 수집 기록이 확인될 때만 '정상인데 없음'. 기록 없음·조회 실패 = 미확인
+    if (chk && (f.unknown || (!f.stale && !f.lastDay))) return { kind: 'unknown', why: `아직 성공한 수집 기록이 없어 비어 있는 게 맞는지 확인할 수 없습니다(첫 수집 전이거나 상태를 못 읽음).`, act: { label: '수집 상태 다시 확인', on: 'app.retryNews()' } };
+    if (chk && f.stale) return { kind: 'stale', why: `수집이 ${f.lastDay ? f.lastDay.slice(5).replace('-', '/') : ''} 이후 멈춰 새 ${what}을 못 읽었습니다.`, act: { label: '수집 상태 다시 확인', on: 'app.retryNews()' } };
+    if (ctx.filtered) return { kind: 'filtered', why: `'${ctx.filterLabel || '선택한 조건'}'에 맞는 ${what}이 없습니다.`, act: { label: '조건 풀기', on: ctx.clearOn || "app.setSnsIndustryView('all')" } };
+    if (chk && f.allFail) return { kind: 'failed', why: `최근 수집이 실패해 ${what}을 못 읽었을 수 있습니다.`, act: { label: '수집 상태 다시 확인', on: 'app.retryNews()' } };
+    return { kind: 'empty', why: `수집은 정상입니다 — 실제로 올라온 ${what}이 없습니다.`, act: null };
+}
+export function compEmptyHtml(e, esc = s => String(s)) {
+    return `<div class="m3-none comp-empty" data-kind="${e.kind}"><p>${esc(e.why)}</p>${e.act ? `<button class="mbtn" onclick="${e.act.on}">${esc(e.act.label)}</button>` : ''}</div>`;
+}

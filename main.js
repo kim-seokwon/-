@@ -6,7 +6,7 @@ import { orgScopedClient, pickActiveOrg, ORG_KEY, ORG_FLAG } from './org-scope.j
 import { tipHTML, initTips } from './helpWidget.js';
 import { brandAccessOf, brandUserGroups, brandDeleteImpact } from './brandScope.js';
 import { dueLabel, taskTitle, csOpenBreakdown } from './homeQueue.js';   //  ① 홈 미처리/실적 분리
-import { shipKey, shipRowInfo, bundleGroups, bundleSource, bundleMates, bundleIndexStale, ageText, shipRunRows, shipSteps, epostDisabledReason } from './shipFlow.js';
+import { shipKey, shipRowInfo, bundleGroups, bundleSource, bundleMates, bundleIndexStale, ageText, shipRunRows, shipSteps, epostDisabledReason, shipPlan, SHIP_PLAN_LABEL } from './shipFlow.js';
 import { docSeriesKey, docBrandId, docCopyOf, fileVersionMap, docActions, docAccess } from './docLibrary.js';
 import { PURPOSE, PURPOSE_HINT, purposeOf, PAY_TERMS, quoteProblems, validity as quoteValidity, quoteChain } from './quoteFlow.js';   //  12 견적서 용도·검증·확정 뒤 연결
 import { EXP_STATUSES, EXP_CATEGORIES, EXP_PAY_METHODS, EXP_EVIDENCE, expDefaultEntity, expHasFields, expStatusOf, kstMonth, kstToday as expToday, expMonths, expDateNote, expEntities, expStatusSummary } from './expenseFields.js';
@@ -18,6 +18,8 @@ import { COMPETITORS, POPUP_WORDS, customerList, competitionList, oneStoryEach, 
 import {
     RANK_TOP, engOf, topPosts, nameOfPost, rankCompetitors, snapStart, reactionStats,
     searchName, brandIssues, upcomingOpenings, unreachableHandles,
+    compSyncHealth, compFreshness, compBand, compBandOrder,
+    compEmpty, compEmptyHtml,
 } from './competitorBoard.js';
 import { leadStory, openCalendar, topWorked, brandMoves, weekSummary } from './paperEdition.js';
 import { cardDeck } from './paperCards.js';
@@ -41,6 +43,11 @@ import { makeBrandResolver, calBrandMatch, calBrandValid, CAL_BRAND_ALL, CAL_BRA
 import { calRange, inRange, chipState, undatedList } from './calState.js';
 import { REM_STATUS, REM_PRIORITY, remStatusOf, remStatusPatch, remToggleStatus, isMissingColErr, stepDone, stepStatusAfter, stepToggleStatus, jobDue, openShiftPlan, shiftedMeta } from './todoLink.js';
 import { uploadAlerts, uploadChipsHtml, buildCards, filterCards, cardHtml, reportHtml, detailHtml, kstDay, addDays as arAddDays } from './adReport.js';
+//  표 거르기용 — '2026-11-27T05:12:00Z' 같은 시각·'2026-11-27' 날짜를 한국 날짜(YYYY-MM-DD)로
+const tblDay = v => { if (v == null || v === '') return ''; const t = String(v); if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    const d = new Date(t); if (isNaN(d)) return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : '';
+    return new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10); };
+import { SKU_CATS, UNKNOWN, launchOf, sortLaunches, filterSku, sortSku, countBy, pivotSku } from './competitorSku.js';
 import { buildPanel, sns3Rows, snsSetDetailHtml, excludedNote, brandOfLink, AUTO_KILL } from './adPanel.js';
 import { buildWeekly, weekRows, fetchAllPages, snapsLoadState, WEEKLY_VERDICT, WEEKLY_TIERS } from './adWeekly.js';
 import { BASIS_TEXT, OLD_BASIS_TEXT, hasPaidBasis, isPaidOrder, PAID_ORDER_COLS, basisLine, vipMove, vipNoBase, dropRows, normSize, sizeOf, sizeCmp, productSizeTable } from './custAnalysis.js';
@@ -322,7 +329,11 @@ class BhasApp {
             const from = (t) => {
                 let r = (fx[t] || []).slice();
                 const b = {
-                    select: () => b, or: () => b,
+                    select: () => b,
+                    //  'a.eq.x,detail->>ok.gt.0' 같은 단순 or 만 흉내 낸다(미리보기 전용)
+                    or: (q) => { const cs = String(q || '').split(',').map(c => { const m = c.match(/^([\w>-]+)\.(eq|gt)\.(.*)$/); return m && { f: m[1], op: m[2], v: m[3] }; }).filter(Boolean);
+                        const get = (x, f) => f.includes('->>') ? (x[f.split('->>')[0]] || {})[f.split('->>')[1]] : x[f];
+                        if (cs.length) r = r.filter(x => cs.some(c => c.op === 'eq' ? String(get(x, c.f)) === c.v : Number(get(x, c.f)) > Number(c.v))); return b; },
                     //  고치기 검수용 — 쓰기는 window.__NEWS_PREVIEW_WRITES 에 적기만(DB 없음)
                     update: (p) => { (window.__NEWS_PREVIEW_WRITES ||= []).push({ table: t, set: p }); return b; },
                     eq: (k, v) => { r = r.filter(x => x[k] === v); return b; },
@@ -3181,8 +3192,9 @@ class BhasApp {
             const d = new Date(x.date);
             if (d.getFullYear() === yy && d.getMonth() === moIdx) (jobsByDay[d.getDate()] ||= []).push(x);
         });
+        const remLateN = this._remLateCount();   // ④ 할 일 화면 '지연' 타일과 같은 함수
         const remList = (() => {
-            const t = new Date().toISOString().slice(0, 10);
+            const t = kstYMD();
             //  할 일은 '체크해서 끝내는 것' 만. 생산 작업·시즌 마감은 캘린더에만 둔다.
             const open = allDue.filter(x => !x.done && ['rem', 'todo', 'note', 'step'].includes(x.kind)).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
             //  지난 것·오늘까지 → 다가오는 것 순으로 한데(11-25 사장님 "오늘처리할일 없이 기존처럼 할일 통합캘린더로 통합운영")
@@ -3403,7 +3415,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             ${sectionHead('ph-list-checks', '할 일 · 통합 캘린더', '메모 체크 · 시즌 할 일 · 생산 작업 · 시즌 마감까지 한데')}
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0.9rem;align-items:stretch">
                 ${panel('할 일', remList,
-                    `<span style="font-size:0.76rem;color:var(--primary);cursor:pointer" onclick="app.switchView('reminders')">전체 →</span>`, true)}
+                    `${remLateN ? `<span class="home-rem-late" style="font-size:0.76rem;color:#ef4444;font-weight:700;cursor:pointer;margin-right:10px" title="할 일 화면 '지연'과 같은 기준" onclick="app.setRemList('late');app.switchView('reminders')">지연 ${remLateN}건</span>` : ''}<span style="font-size:0.76rem;color:var(--primary);cursor:pointer" onclick="app.switchView('reminders')">전체 →</span>`, true)}
                 ${panel(`${mm}월 통합 캘린더`, calendar,
                     `<span style="font-size:0.76rem;color:var(--primary);cursor:pointer" onclick="app.switchView('calendar')">캘린더 →</span>`)}
             </div>
@@ -4137,6 +4149,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this._tblBase[view] = base || rows;
         let out = rows;
         Object.keys(flt).forEach(k => {
+            //  날짜 칸은 값 목록이 아니라 구간(['@range', 시작, 끝, 이름])으로 거른다
+            if (flt[k][0] === '@range') { const [, a, b] = flt[k]; out = out.filter(r => { const d = tblDay(val(r, k)); return d && (!a || d >= a) && (!b || d <= b); }); return; }
             const keep = new Set(flt[k]);
             out = out.filter(r => keep.has(String(val(r, k) ?? '')));
         });
@@ -4160,6 +4174,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         base.forEach(r => { const v = String(val(r, k) ?? ''); counts.set(v, (counts.get(v) || 0) + 1); });
         const vals = [...counts.keys()].sort((a, b) => String(a).localeCompare(String(b), 'ko', { numeric: true }));
         const cur = (this.tblFilt || {})[view]?.[k];
+        const filled = vals.filter(v => v);
+        if (filled.length >= 3 && filled.filter(v => /^\d{4}-\d{2}-\d{2}/.test(v)).length >= filled.length * 0.8) return this._openDateFilter(ev, view, k, label, base, val, cur);
         const sel = new Set(cur || vals);
         const el = document.createElement('div');
         el.id = 'colf'; el.className = 'colf';
@@ -4188,10 +4204,42 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this._colfOff = (e) => { if (!el.contains(e.target)) { el.remove(); document.removeEventListener('mousedown', this._colfOff); } };
         setTimeout(() => document.addEventListener('mousedown', this._colfOff), 0);
     }
+    //  날짜 칸 거르기 — 초 단위 값 목록 대신 오늘·최근 7일·기간 (12-03 사용성 리뷰 ②)
+    _openDateFilter(ev, view, k, label, base, val, cur) {
+        const esc = x => this._vesc(x);
+        const today = tblDay(new Date().toISOString());
+        const add = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+        const presets = [['오늘', today, today], ['어제', add(today, -1), add(today, -1)], ['최근 7일', add(today, -6), today], ['최근 30일', add(today, -29), today], ['이번 달', today.slice(0, 8) + '01', today]];
+        const days = base.map(r => tblDay(val(r, k))).filter(Boolean);
+        const cnt = (a, b) => days.filter(d => d >= a && d <= b).length;
+        const on = cur && cur[0] === '@range' ? cur : null;
+        const el = document.createElement('div');
+        el.id = 'colf'; el.className = 'colf colf-date';
+        el.innerHTML = `<div class="colf-h">${esc(label)} 거르기<button data-clear="1">전체</button></div>
+            <div class="colf-b">${presets.map(([n, a, b]) => `<button class="colf-p${on && on[1] === a && on[2] === b ? ' on' : ''}" data-a="${a}" data-b="${b}" data-n="${n}">${n}<em>${cnt(a, b)}</em></button>`).join('')}
+            <div class="colf-range"><b>기간 선택</b><input type="date" id="colf-a" value="${on ? esc(on[1] || '') : ''}"> ~ <input type="date" id="colf-b" value="${on ? esc(on[2] || '') : ''}"></div></div>
+            <div class="colf-a"><button class="mbtn" id="colf-x">취소</button><button class="mbtn pri" id="colf-ok">기간 적용</button></div>`;
+        document.body.appendChild(el);
+        const th = ev && (ev.target.closest('th, .fh') || ev.target.closest('button'));
+        if (th) { const r = th.getBoundingClientRect();
+            el.style.left = Math.max(10, Math.min(r.left, innerWidth - el.offsetWidth - 10)) + 'px';
+            el.style.top = Math.max(10, Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 10)) + 'px'; }
+        const set = (v) => { this.tblFilt = this.tblFilt || {}; this.tblFilt[view] = this.tblFilt[view] || {};
+            if (v) this.tblFilt[view][k] = v; else delete this.tblFilt[view][k];
+            el.remove(); this._syncTblFilters(view); clearTimeout(this._renderTimeout); this.render(); };
+        el.querySelectorAll('.colf-p').forEach(b => { b.onclick = () => set(['@range', b.dataset.a, b.dataset.b, b.dataset.n]); });
+        el.querySelector('[data-clear]').onclick = () => set(null);
+        el.querySelector('#colf-x').onclick = () => el.remove();
+        el.querySelector('#colf-ok').onclick = () => { const a = el.querySelector('#colf-a').value, b = el.querySelector('#colf-b').value;
+            if (!a && !b) return set(null);
+            set(['@range', a, b, `${a ? a.slice(5).replace('-', '/') : '처음'}~${b ? b.slice(5).replace('-', '/') : '오늘'}`]); };
+        this._colfOff = (e) => { if (!el.contains(e.target)) { el.remove(); document.removeEventListener('mousedown', this._colfOff); } };
+        setTimeout(() => document.addEventListener('mousedown', this._colfOff), 0);
+    }
     //  거르는 중 표시 — 머리막대에 붙인다
     _fltBadge(view) {
         const flt = (this.tblFilt || {})[view] || {}, esc = s => this._vesc(s), labels = (this._tblLabels || {})[view] || {};
-        return Object.entries(flt).map(([k, vals]) => `<button class="flt-off" onclick="app.clearTblFilter('${view}','${k}')" title="${esc(labels[k] || k)} 필터 풀기"><i class="ph-fill ph-funnel"></i> ${esc(labels[k] || k)}: ${esc((vals || []).join(' · '))} <b>×</b></button>`).join('');
+        return Object.entries(flt).map(([k, vals]) => `<button class="flt-off" onclick="app.clearTblFilter('${view}','${k}')" title="${esc(labels[k] || k)} 필터 풀기"><i class="ph-fill ph-funnel"></i> ${esc(labels[k] || k)}: ${esc((vals || [])[0] === '@range' ? vals[3] : (vals || []).join(' · '))} <b>×</b></button>`).join('');
     }
     _syncTblFilters(view) {
         if (view !== 'sns_ads') return;
@@ -4500,6 +4548,92 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.setSnsMode('ads');
     }
     setSnsPostTab(k) { this.snsPostTab = k === 'review' ? 'review' : 'own'; this.snsPick = null; this.requestRender(); }
+    //  경쟁 브랜드 — 인스타 계정 / 자사몰 상품 탭
+    _compTabs() {
+        const t = this.compTab === 'sku' ? 'sku' : 'ig';
+        return `<div class="csku-tabs">${[['ig', '인스타 계정'], ['sku', '자사몰 상품']].map(([k, l]) => `<button class="${t === k ? 'on' : ''}" onclick="app.setCompTab('${k}')">${l}</button>`).join('')}</div>`;
+    }
+    setCompTab(t) {
+        this.compTab = t === 'sku' ? 'sku' : 'ig'; this.snsMobileDetail = false;
+        if (this.compTab === 'sku' && !this._cskuLoaded && !this._cskuLoading) this.loadCompSku();
+        this.requestRender();
+    }
+    async loadCompSku() {
+        this._cskuLoading = true; this._cskuError = null;
+        try {
+            const { data: last, error: e1 } = await this.supabase.from('competitor_sku').select('snap_date').order('snap_date', { ascending: false }).limit(1);
+            if (e1) throw e1;
+            const date = last?.[0]?.snap_date || null; const rows = [];
+            for (let from = 0; date; from += 1000) {
+                const { data, error } = await this.supabase.from('competitor_sku')
+                    .select('shop,product_key,name,price,category,launch,reg_month,material,first_seen,is_new,url')
+                    .eq('snap_date', date).order('shop').order('product_key').range(from, from + 999);
+                if (error) throw error;
+                rows.push(...(data || [])); if (!data || data.length < 1000) break;
+            }
+            this.cskuRows = rows; this.cskuDate = date; this._cskuLoaded = true;
+        } catch (e) { this._cskuError = e?.message || String(e); }
+        this._cskuLoading = false; this.requestRender();
+    }
+    cskuSet(k, v) {
+        if (!['shop', 'cat', 'launch', 'q', 'fresh'].includes(k)) return;
+        this.cskuF = { ...(this.cskuF || {}), [k]: v || '' }; this.cskuPick = null;
+        if (k === 'q') { clearTimeout(this._cskuQT); this._cskuQT = setTimeout(() => this.requestRender(), 250); return; }
+        this.requestRender();
+    }
+    cskuSort(col) {
+        const cur = this.cskuSortBy || { col: 'launch', dir: 'desc' };
+        this.cskuSortBy = { col, dir: cur.col === col && cur.dir === 'desc' ? 'asc' : 'desc' }; this.requestRender();
+    }
+    cskuSelect(key) { this.cskuPick = key; this.snsMobileDetail = true; this.requestRender(); }
+    _renderCompSku(mobileNav) {
+        const esc = s => this._vesc(s);
+        const side = body => { this._snsSideHtml = `<aside class="m3-side sns3-filter-side">${body}</aside>`; };
+        const shell = (mid, right) => `<section class="m3-list">${mobileNav}${mid}</section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 상품 목록</button><b>${this.cskuPick ? '상품 상세' : '시즌 × 품목'}</b></div>${right}</section>`;
+        if (!this._cskuLoaded) {
+            side('<div class="m3-h">출시 시즌</div>');
+            if (!this._cskuLoading && !this._cskuError) this.loadCompSku();
+            return shell(`<div class="m3-lbar"><div><b>자사몰 상품</b><span>${this._cskuError ? '불러오지 못함' : '불러오는 중'}</span></div></div>${this._cskuError ? `<div class="m3-none sns-news-fail"><b>경쟁사 상품을 불러오지 못했습니다</b><p>${esc(this._cskuError.slice(0, 120))}</p><button class="sns-news-retry" onclick="app.loadCompSku()">다시 시도</button></div>` : ''}`, '<div class="m3-none mid">불러오는 중...</div>');
+        }
+        const all = this.cskuRows || [], f = this.cskuF || {}, srt = this.cskuSortBy || { col: 'launch', dir: 'desc' };
+        if (!all.length) { side('<div class="m3-h">출시 시즌</div>'); return shell('<div class="m3-lbar"><div><b>자사몰 상품</b><span>0개</span></div></div><div class="m3-none">아직 올라온 수집 자료가 없습니다.</div>', ''); }
+        //  왼쪽 = 출시 시즌(다른 조건은 유지한 채 시즌만 바꿔 셈)
+        const noLaunch = filterSku(all, { ...f, launch: '' });
+        const lc = countBy(noLaunch, launchOf);
+        const nav = (k, v, label, n) => `<button class="sns-brand-nav${(f[k] || '') === v ? ' on' : ''}" onclick="app.cskuSet('${k}','${esc(v)}')" style="--bc:#64748b"><i></i><span><b>${esc(label)}</b><small>${n}개</small></span></button>`;
+        side(`<div class="m3-h">출시 시즌</div>${nav('launch', '', '전체', noLaunch.length)}${sortLaunches([...lc.keys()]).map(l => nav('launch', l, l, lc.get(l))).join('')}<div class="m3-h">보기</div><button class="sns-brand-nav${f.fresh ? ' on' : ''}" onclick="app.cskuSet('fresh',${f.fresh ? "''" : "'1'"})" style="--bc:#16a34a"><i></i><span><b>오늘 새로 본 상품</b><small>${all.filter(r => r.is_new).length}개</small></span></button>`);
+        const rows = sortSku(filterSku(all, f), srt.col, srt.dir);
+        const shops = [...countBy(all, r => r.shop).keys()].sort();
+        const sel = (k, opts, label) => `<select class="csku-f${f[k] ? ' on' : ''}" onchange="app.cskuSet('${k}',this.value)" onclick="event.stopPropagation()"><option value="">${label} 전체</option>${opts.map(o => `<option value="${esc(o)}"${f[k] === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        const th = (col, label, extra = '') => `<th><button class="csku-sort${srt.col === col ? ' on' : ''}" onclick="app.cskuSort('${col}')">${label}${srt.col === col ? (srt.dir === 'desc' ? ' ↓' : ' ↑') : ''}</button>${extra}</th>`;
+        const won = n => n == null ? '' : Number(n).toLocaleString('ko-KR');
+        const md = d => d ? String(d).slice(5).replace('-', '/') : '';
+        const shown = rows.slice(0, 500);
+        const body = shown.map(r => { const k = `${r.shop}|${r.product_key}`; return `<tr class="${this.cskuPick === k ? 'on' : ''}" onclick="app.cskuSelect('${esc(k)}')"><td>${esc(r.shop)}</td><td class="csku-name">${esc(r.name || '(이름 없음)')}${r.is_new ? ' <em>NEW</em>' : ''}</td><td>${esc(r.category)}</td><td>${esc(launchOf(r))}</td><td class="num">${won(r.price)}</td><td>${md(r.first_seen)}</td></tr>`; }).join('');
+        const table = `<div class="csku-wrap"><table class="csku-table"><thead><tr>${th('shop', '몰', sel('shop', shops, '몰'))}${th('name', '상품')}${th('category', '품목', sel('cat', SKU_CATS.filter(c => all.some(r => r.category === c)), '품목'))}${th('launch', '출시')}${th('price', '가격')}${th('first_seen', '처음 본 날')}</tr></thead><tbody>${body || '<tr><td colspan="6"><div class="m3-none">조건에 맞는 상품이 없습니다.</div></td></tr>'}</tbody></table>${rows.length > shown.length ? `<div class="csku-more">앞 ${shown.length}개만 표시 — 조건을 좁혀 보세요 (전체 ${rows.length}개)</div>` : ''}</div>`;
+        const active = [['shop', f.shop], ['cat', f.cat], ['launch', f.launch], ['fresh', f.fresh ? '오늘 새로 본 것' : '']].filter(x => x[1]);
+        const chips = active.length ? `<div class="sns3-active-filters">${active.map(([k, v]) => `<button class="flt-off" onclick="app.cskuSet('${k}','')">${esc(v)} ✕</button>`).join('')}</div>` : '';
+        const mid = `<div class="m3-lbar"><div><b>자사몰 상품</b><span>${esc(md(this.cskuDate))} 판매중 · ${rows.length}개 / ${all.length}개</span></div><input class="csku-q" placeholder="상품명 검색" value="${esc(f.q || '')}" oninput="app.cskuSet('q',this.value)"></div>${chips}${table}`;
+        //  오른쪽 = 고른 상품 상세, 없으면 지금 조건의 시즌 × 품목 표
+        const pick = this.cskuPick && all.find(r => `${r.shop}|${r.product_key}` === this.cskuPick);
+        let right;
+        if (pick) {
+            const url = /^https?:\/\//i.test(pick.url || '') ? pick.url : '';
+            right = `<div class="m3-page csku-detail"><span class="csku-shop">${esc(pick.shop)}</span><h2>${esc(pick.name || '(이름 없음)')}</h2><dl><dt>품목</dt><dd>${esc(pick.category)}</dd><dt>출시 시즌</dt><dd>${esc(launchOf(pick))}${pick.reg_month ? ` <small>(이미지 등록 ${esc(pick.reg_month)})</small>` : ''}</dd><dt>소재 시즌</dt><dd>${esc(pick.material || '-')}</dd><dt>가격</dt><dd>${pick.price != null ? won(pick.price) + '원' : '-'}</dd><dt>처음 본 날</dt><dd>${esc(pick.first_seen || '-')}</dd></dl>${url ? `<a class="mbtn pri" href="${esc(url)}" target="_blank" rel="noopener">상품 페이지 열기 <i class="ph ph-arrow-square-out"></i></a>` : ''}<p class="csku-note">출시 시즌 = 대표 이미지를 올린 달(2~7월 SS, 8~1월 FW). 이미지를 갈아 끼웠으면 늦게 잡힙니다.</p></div>`;
+        } else {
+            //  좁은 오른쪽 칸에 맞게 행 = 품목, 열 = 최근 3시즌 · 그 전(합침) · 미확인 · 합계
+            const pv = pivotSku(filterSku(all, { ...f, launch: '', cat: '' }));
+            const known = pv.launches.filter(l => l !== UNKNOWN);
+            const recent = known.slice(0, 3), older = known.slice(3);
+            const cols = [...recent.map(l => ({ label: l, ls: [l], click: l })), ...(older.length ? [{ label: '그 전', ls: older, click: '' }] : []), ...(pv.launches.includes(UNKNOWN) ? [{ label: UNKNOWN, ls: [UNKNOWN], click: UNKNOWN }] : [])];
+            const n = (ls, c) => ls.reduce((s2, l) => s2 + pv.n(l, c), 0);
+            const cell = (col, c) => { const v = n(col.ls, c); if (!v) return '<td></td>'; const on = f.cat === c && (col.click ? f.launch === col.click : false); return `<td${on ? ' class="on"' : ''}><button onclick="app.cskuSet('launch','${esc(col.click)}');app.cskuSet('cat','${esc(c)}')">${v}</button></td>`; };
+            const colTot = col => pv.cats.reduce((s2, c) => s2 + n(col.ls, c), 0);
+            const all3 = pv.cats.reduce((s2, c) => s2 + n(pv.launches, c), 0);
+            right = `<div class="m3-page csku-detail"><h3>출시 시즌 × 품목</h3><p class="csku-note">${f.shop ? esc(f.shop) : '전체 몰'} · 판매중 기준 · 숫자를 누르면 표가 그 조건으로 걸러집니다${older.length ? ` · 그 전 = ${esc(older[older.length - 1])}~${esc(older[0])}` : ''}</p><div class="csku-pivotwrap"><table class="csku-pivot"><thead><tr><th>품목</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}<th>합계</th></tr></thead><tbody>${pv.cats.map(c => `<tr${f.cat === c ? ' class="on"' : ''}><th>${esc(c)}</th>${cols.map(col => cell(col, c)).join('')}<td><b>${n(pv.launches, c)}</b></td></tr>`).join('')}</tbody><tfoot><tr><th>합계</th>${cols.map(col => `<td><b>${colTot(col)}</b></td>`).join('')}<td><b>${all3}</b></td></tr></tfoot></table></div><p class="csku-note">출시 시즌 = 대표 이미지를 올린 달(2~7월 SS, 8~1월 FW). '미확인'은 날짜를 못 읽은 상품. 매일 아침 맥에서 수집해 올립니다.</p></div>`;
+        }
+        return shell(mid, right);
+    }
     setSnsIndustryView(k) { this.snsIndustryView = ['all','today','empty'].includes(k) ? k : 'all'; this.snsNewsAccount = null; this.snsMobileDetail = false; this.requestRender(); }
     setSnsGrowthDays(days) { this.snsGrowthDays = Number(days) === 30 ? 30 : 7; this.requestRender(); }
     setSnsPaperView(k) { this.snsPaperView = ['all','today','past'].includes(k) ? k : 'all'; this.snsMobileDetail = false; this.requestRender(); }
@@ -8339,7 +8473,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             return `<path class="sns-growth-own" style="--line:${color}" d="${path(line.points)}"/>`;
         }).join('');
         const medianPath = path(model.median);
-        const ticks = [...new Set([min, 0, max].map(v => Number(v.toFixed(2))))].sort((a, b) => b - a);
+        //  눈금 글자가 겹치지 않게 — 0 은 항상, 위·아래 끝은 0 과 높이 10% 이상 떨어질 때만
+        const ticks = [...new Set([min, 0, max].map(v => Number(v.toFixed(2))))].filter(v => v === 0 || Math.abs(y(v) - y(0)) >= H * 0.1).sort((a, b) => b - a);
         const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`).join('');
         const yLabels = ticks.map(v => `<span style="top:${(y(v) / H * 100).toFixed(2)}%">${v > 0 ? '+' : ''}${v.toFixed(1)}%</span>`).join('');
         const ownLegend = model.own.map(line => { const color = this._snsBrandTone(line.brand_id, line.label).color; return `<span><i style="--line:${color}"></i>${esc(line.label)}</span>`; }).join('');
@@ -8419,7 +8554,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     // SNS>동종업계 3단 — 경쟁사 계정 | 중복 없는 게시물 격자. 계정 추가·수정·삭제는 기존 메서드를 그대로 쓴다.
     renderSnsNews() {
-        const mobileNav = this._snsTopNav('industry');
+        const mobileNav = this._snsTopNav('industry') + this._compTabs();
+        if (this.compTab === 'sku') return this._renderCompSku(mobileNav);
         this._snsSideHtml = `<aside class="m3-side sns3-filter-side"><div class="m3-h">계정 분류</div><button class="sns-brand-nav on"><i style="--bc:#64748b"></i><span><b>전체 계정</b></span></button></aside>`;
         if (!this._newsLoaded) return `<section class="m3-list">${mobileNav}<div class="m3-lbar"><div><b>동종업계</b><span>불러오는 중</span></div></div></section><section class="m3-doc"><div class="m3-none mid">경쟁사 계정을 불러오는 중...</div></section>`;
         //  P0-01: 못 불러온 것과 자료가 없는 것을 섞지 않는다 — 실패는 0계정이 아니라 '수집 실패 + 다시 시도'
@@ -8439,13 +8575,14 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             this._snsSideCounts = this._snsCounts(ads, sns3Rows({ groups: ads.groups, posts: ads.posts, accounts: this.igAccounts || [], account: '전체' }));
         }
         const dayKey = x => { try { return kstYMD(x.published_at || x.created_at); } catch (_e) { return ''; } };
-        const todayKey = kstYMD();
+        //  신선도 — 수집이 멈췄으면 '오늘·이번 주' 대신 '마지막 수집일' 기준으로 센다(빈 '오늘 0건'이 정상처럼 보이지 않게)
+        const realToday = kstYMD();
+        const fresh = compFreshness(this.compSyncHealth, realToday);
+        const todayKey = fresh.stale && fresh.lastDay ? fresh.lastDay : realToday;
+        const md = k => k ? `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}` : '';
+        const dayWord = fresh.stale ? `${md(todayKey)}(마지막 수집일)` : '오늘';
         const isToday = x => dayKey(x) === todayKey;
-        const band = x => {
-            const key = dayKey(x); if (!key) return '이번 주';
-            const days = Math.round((Date.parse(`${todayKey}T00:00:00+09:00`) - Date.parse(`${key}T00:00:00+09:00`)) / 86400000);
-            return days <= 0 ? '오늘' : days === 1 ? '어제' : '이번 주';
-        };
+        const band = x => compBand(dayKey(x), todayKey, fresh.stale);
         this._snsSideCounts = { ...(this._snsSideCounts || {}), news: raw.filter(x => kindOf(x) === 'brands' && isToday(x)).length };
         const selected = Number.isInteger(this.snsNewsPick) ? rows[this.snsNewsPick] : null;
         const source = x => sourceKo(x.source || '') || (kindOf(x) === 'brands' ? '인스타그램' : '기타');
@@ -8462,22 +8599,24 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const visibleAccounts = accounts.filter(a => industryView === 'today' ? a.posts.some(isToday) : industryView === 'empty' ? !a.posts.length : true);
         const account = visibleAccounts.find(a => a.id === String(this.snsNewsAccount)) || visibleAccounts[0] || null;
         const industryRows = [
-            ['all','전체 계정',accounts.length], ['today','오늘 게시',accounts.filter(a => a.posts.some(isToday)).length], ['empty','게시물 없음',accounts.filter(a => !a.posts.length).length],
+            ['all','전체 계정',accounts.length], ['today',fresh.stale ? `${md(todayKey)} 게시` : '오늘 게시',accounts.filter(a => a.posts.some(isToday)).length], ['empty','게시물 없음',accounts.filter(a => !a.posts.length).length],
         ];
         this._snsSideHtml = `<aside class="m3-side sns3-filter-side"><div class="m3-h">계정 분류</div>${industryRows.map(([k,l,n]) => `<button class="sns-brand-nav${industryView === k ? ' on' : ''}" onclick="app.setSnsIndustryView('${k}')" style="--bc:#64748b"><i></i><span><b>${l}</b><small>${n}계정</small></span></button>`).join('')}</aside>`;
-        const accountList = visibleAccounts.map(a => `<div class="sns-news-account-row${account === a ? ' on' : ''}"><button class="m3-r sns-news-row sns-news-account" onclick="app.selectSnsNewsAccount('${esc(a.id)}')"><b>${esc(a.name)}</b><div class="sub"><span>${a.handle ? '@' + esc(a.handle) + ' · ' : ''}오늘 ${a.posts.filter(isToday).length}건 · 최근 ${esc(stamp(a.posts[0]) || '게시물 없음')}</span></div></button><button title="핸들 고치기" onclick="app.editCompetitorHandle('${esc(a.id)}')"><i class="ph ph-pencil-simple"></i></button><button title="삭제" onclick="app.delCompetitor('${esc(a.id)}')"><i class="ph ph-trash"></i></button></div>`).join('');
+        const accountList = visibleAccounts.map(a => `<div class="sns-news-account-row${account === a ? ' on' : ''}"><button class="m3-r sns-news-row sns-news-account" onclick="app.selectSnsNewsAccount('${esc(a.id)}')"><b>${esc(a.name)}</b><div class="sub"><span>${a.handle ? '@' + esc(a.handle) + ' · ' : ''}${fresh.stale ? md(todayKey) : '오늘'} ${a.posts.filter(isToday).length}건 · 최근 ${esc(stamp(a.posts[0]) || '게시물 없음')}</span></div></button><button title="핸들 고치기" onclick="app.editCompetitorHandle('${esc(a.id)}')"><i class="ph ph-pencil-simple"></i></button><button title="삭제" onclick="app.delCompetitor('${esc(a.id)}')"><i class="ph ph-trash"></i></button></div>`).join('');
         const list = kind === 'brands' ? accountList : rows.map((x, i) => `<button class="m3-r sns-news-row${selected === x ? ' on' : ''}" onclick="app.selectSnsNews(${i})"><b>${esc(x.title || String(x.snippet || '').slice(0, 70))}</b><div class="sub"><span>${esc(source(x))}${stamp(x) ? ` · ${esc(stamp(x))}` : ''}</span></div></button>`).join('');
         const growthPanel = this._snsFollowerGrowthPanel();
+        const h0 = this.compSyncHealth || {};
+        const freshBar = fresh.alert ? `<div class="sns-fresh-bar"><b><i class="ph ph-warning-circle"></i> ${fresh.unknown ? '경쟁사 인스타 수집 상태 확인 불가' : fresh.stale ? `경쟁사 인스타 수집 멈춤 — 마지막 수집 ${esc(md(fresh.lastDay) || '기록 없음')}${fresh.days ? ` · ${fresh.days}일째` : ''}` : `경쟁사 인스타 수집 실패 — 최근 실행에서 ${h0.tried || h0.failed}계정 모두 못 읽음`}</b><p>${esc(fresh.cause)}</p>${fresh.fix ? `<p class="fix">할 일: ${esc(fresh.fix)}</p>` : ''}<p class="note">${fresh.unknown ? '아래 숫자가 오늘 기준인지 확인할 수 없습니다. 다시 확인을 눌러 주세요.' : fresh.stale ? '아래 숫자는 마지막 수집일 기준입니다. 수집이 살아나면 자동으로 오늘 기준으로 돌아갑니다.' : `아래 숫자는 ${esc(md(fresh.lastDay))}까지 읽은 것입니다. 다음 실행에서도 실패하면 내일부터 마지막 수집일 기준으로 바뀝니다.`}</p><button class="sns-news-retry" onclick="app.retryNews()"${this._newsLoading ? ' disabled' : ''}>${this._newsLoading ? '확인 중...' : '수집 상태 다시 확인'}</button></div>` : '';
         const todayTop = accounts.map(a => ({ ...a, today: a.posts.filter(isToday).length })).filter(a => a.today).sort((a, b) => b.today - a.today).slice(0, 8);
-        const summary = `<div class="sns-news-summary"><div class="sns-news-summary-head"><div><b>오늘 많이 올린 계정</b><span>${new Date().toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' })}</span></div><button onclick="app.openPaper()"><i class="ph ph-newspaper"></i> 조간 카드뉴스</button></div><div class="sns-news-rank">${todayTop.map((a, i) => `<button onclick="app.selectSnsNewsAccount('${esc(a.id)}')"><b>${i + 1}. ${esc(a.name)}</b><span>오늘 ${a.today}건 · 최근 ${esc(stamp(a.posts[0]))}</span></button>`).join('') || '<div class="m3-none">오늘 새 게시물이 없습니다.</div>'}</div></div>`;
+        const summary = `<div class="sns-news-summary"><div class="sns-news-summary-head"><div><b>${dayWord} 많이 올린 계정</b><span>${fresh.stale ? `수집 멈춤 ${fresh.days}일째` : new Date().toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' })}</span></div><button onclick="app.openPaper()"><i class="ph ph-newspaper"></i> 조간 카드뉴스</button></div><div class="sns-news-rank">${todayTop.map((a, i) => `<button onclick="app.selectSnsNewsAccount('${esc(a.id)}')"><b>${i + 1}. ${esc(a.name)}</b><span>오늘 ${a.today}건 · 최근 ${esc(stamp(a.posts[0]))}</span></button>`).join('') || compEmptyHtml(compEmpty({ accounts: accounts.length, fresh, what: `${dayWord} 게시물` }), esc)}</div></div>`;
         const safeUrl = selected?.url && /^https?:\/\//i.test(selected.url) ? selected.url : '';
-        const accountDetail = account ? `<div class="m3-page sns-news-account-detail"><div class="sns-news-account-head"><div><h2>${esc(account.name)}</h2><span>${account.handle ? '@' + esc(account.handle) + ' · ' : ''}중복 제외 ${account.posts.length}건</span></div></div>${['오늘','어제','이번 주'].map(label => { const ps = account.posts.filter(x => band(x) === label); return ps.length ? `<section class="sns-news-day"><h3>${label}<span>${ps.length}건</span></h3><div class="sns-news-grid">${ps.map(x => `<a href="${esc(/^https?:/i.test(x.url || '') ? x.url : '#')}" target="_blank" rel="noopener" class="sns-news-post">${this._photo(x.thumb, 'sns-news-thumb')}<div><b>${esc(x.title || String(x.snippet || '').slice(0, 55) || '게시물')}</b><span>${esc(source(x))} · ${esc(stamp(x))}</span></div></a>`).join('')}</div></section>` : ''; }).join('')}</div>` : '';
+        const accountDetail = account ? `<div class="m3-page sns-news-account-detail"><div class="sns-news-account-head"><div><h2>${esc(account.name)}</h2><span>${account.handle ? '@' + esc(account.handle) + ' · ' : ''}중복 제외 ${account.posts.length}건</span></div></div>${compBandOrder(fresh.stale, todayKey).map(label => { const ps = account.posts.filter(x => band(x) === label); return ps.length ? `<section class="sns-news-day"><h3>${label}<span>${ps.length}건</span></h3><div class="sns-news-grid">${ps.map(x => `<a href="${esc(/^https?:/i.test(x.url || '') ? x.url : '#')}" target="_blank" rel="noopener" class="sns-news-post">${this._photo(x.thumb, 'sns-news-thumb')}<div><b>${esc(x.title || String(x.snippet || '').slice(0, 55) || '게시물')}</b><span>${esc(source(x))} · ${esc(stamp(x))}</span></div></a>`).join('')}</div></section>` : ''; }).join('')}</div>` : '';
         const detail = accountDetail || (selected ? `<article class="m3-page sns-news-detail">
             <div class="sns-news-meta"><span>${esc(source(selected))}</span>${stamp(selected) ? `<span>${esc(stamp(selected))}</span>` : ''}</div>
             <h2>${esc(selected.title || '제목 없음')}</h2>${this._photo(selected.thumb, 'sns-news-photo')}
             ${selected.snippet ? `<p>${esc(selected.snippet)}</p>` : '<p class="m3-none">본문 요약이 없습니다.</p>'}
             ${safeUrl ? `<a class="mbtn pri" href="${esc(safeUrl)}" target="_blank" rel="noopener">원문 안전하게 열기 <i class="ph ph-arrow-square-out"></i></a>` : ''}</article>` : `<div class="m3-page">${summary}<div class="sns3-queue-note">${kind === 'brands' ? '가운데 계정을 선택하면 중복 없는 게시물을 날짜별로 봅니다.' : '가운데 기사를 선택하면 출처·요약·원문 링크를 확인할 수 있습니다.'}</div></div>`);
-        return `<section class="m3-list">${mobileNav}<div class="m3-lbar"><div><b>경쟁사 계정</b><span>${visibleAccounts.length}계정</span></div><button class="m3-new" onclick="app.addCompetitor()" title="핸들 추가"><i class="ph ph-plus"></i> 핸들 추가</button></div><div class="m3-rows">${growthPanel}${list || '<div class="m3-none">표시할 계정이 없습니다.</div>'}</div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 계정 목록</button>${account ? '<b>계정 게시물</b>' : '<b>동종업계 요약</b>'}</div>${detail}</section>`;
+        return `<section class="m3-list">${mobileNav}<div class="m3-lbar"><div><b>경쟁사 계정</b><span>${visibleAccounts.length}계정</span></div><button class="m3-new" onclick="app.addCompetitor()" title="핸들 추가"><i class="ph ph-plus"></i> 핸들 추가</button></div><div class="m3-rows">${freshBar}${growthPanel}${list || compEmptyHtml(compEmpty({ accounts: (this.competitors || []).length || accounts.length, filtered: industryView !== 'all', filterLabel: ({ today: fresh.stale ? md(todayKey) + ' 게시' : '오늘 게시', empty: '게시물 없음' })[industryView], fresh, checkFresh: industryView === 'today', what: '계정' }), esc)}</div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 계정 목록</button>${account ? '<b>계정 게시물</b>' : '<b>동종업계 요약</b>'}</div>${detail}</section>`;
     }
 
     renderSnsMorning() {
@@ -13115,13 +13254,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     // ── 할 일 (맥 '미리알림' 앱 그대로) ────────────────────────
     //  왼쪽에 색 타일 6개 + 나의 목록, 오른쪽에 목록별 색 제목 + 동그란 체크.
     //  우리 '할일(todos)'도 한 목록으로 같이 얹어서 담당자까지 보이게 했다.
-    renderReminders(_in) {
-        if (!this._remLoaded) return this._dsLoadingCard('rem', '할 일');
-        if (!_in) { const w = this._dsWrap('rem', '할 일', this.remList, () => this.renderReminders(true)); if (w != null) return w; }
-        const esc = s => this._vesc(s);
-        const today = new Date().toISOString().slice(0, 10);
-        const me = this._myId();
+    //  할 일 화면과 홈이 같이 쓰는 한 벌(④ 지연 건수 일치)
+    _remItems() {
         const nameOf = id => (mockData.companies || []).find(c => c.id === id)?.name || '';
+        const me = this._myId();
         // 직접 적은 할 일 + 기존 todos을 한 줄 모양으로 합친다
         const rems = (this.remList || []).map(r => ({
             src: 'rem', id: r.id, title: r.title, memo: r.memo, due: r.due_date,
@@ -13141,10 +13277,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const pid = n ? (n.product_id || this._noteMeta(n).proj) : null;
             return (mockData.products || []).find(p => String(p.id) === String(pid))?.name || null;
         };
+        //  ④ 홈과 같은 기준: 날짜 없는 체크줄은 그 메모(시즌 단계)의 날짜를 물려받는다 — 단계가 지나면 '지연'에 잡힌다
+        const noteDue = (nid) => { const n = nid != null && (this.noteList || []).find(x => String(x.id) === String(nid)); return n ? (this._noteMeta(n).due || null) : null; };
         const noteTodos = this._allNoteTodos().map(t => ({
             src: t.src, id: t.id, noteId: t.noteId, line: t.line, title: t.title,
             recordId: t.recordId, targetId: t.srcId,
-            due: t.due, done: t.done,
+            due: t.due || noteDue(t.noteId) || null, done: t.done, dueFromStep: !t.due && !!noteDue(t.noteId),
             list: byProj ? (projOfNote(t.noteId) || '시즌 없음')
                 : (({ item: '제품', vendor: '거래처' })[t.src] || '메모'), from: t.from,
             sourceIcon: ({ item: 'ph-t-shirt', vendor: 'ph-factory' })[t.src] || 'ph-note',
@@ -13166,7 +13304,18 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             list: byProj ? (seaOfJob(j) || '시즌 없음') : '생산', from: v.name || '생산처', sourceIcon: 'ph-factory',
             dueLinked: !!j._dueLinked, go: `app.goVendorJob('${v.id}')`,
         })));
-        const all = [...rems, ...todos, ...noteTodos, ...stepItems, ...jobItems];
+        return [...rems, ...todos, ...noteTodos, ...stepItems, ...jobItems];
+    }
+    //  지연 = 안 끝났고 기한이 오늘(KST)보다 앞선 것. 홈·할 일 같은 함수.
+    _remLateCount() { const t = kstYMD(); return this._remItems().filter(x => !x.done && x.due && String(x.due).slice(0, 10) < t).length; }
+    renderReminders(_in) {
+        if (!this._remLoaded) return this._dsLoadingCard('rem', '할 일');
+        if (!_in) { const w = this._dsWrap('rem', '할 일', this.remList, () => this.renderReminders(true)); if (w != null) return w; }
+        const esc = s => this._vesc(s);
+        const today = kstYMD();
+        const me = this._myId();
+        const nameOf = id => (mockData.companies || []).find(c => c.id === id)?.name || '';
+        const all = this._remItems();
         const open = all.filter(x => !x.done);
         //  '나' 는 아이디로도 이름으로도 적힌다(todos 는 아이디, 미리알림·메모 @는 이름). 둘 다 본다.
         const myName = this.currentUser?.name || '';
@@ -13230,8 +13379,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         </div>` : ''}
                     </div>
                     ${x.src === 'step' || x.src === 'job' ? `<span class="rm-date ro${x.due ? '' : ' empty'}${x.due && x.due < today && !x.done ? ' over' : ''}" title="${x.src === 'job' ? (x.dueLinked ? '납기 = 제품 출고예정일(제품표에서 고침)' : '생산 납기(생산처에서 고침)') : '단계 날짜(단계 메모에서 고침)'}">${x.dueLinked ? '<i class="ph ph-link"></i>' : ''}${esc(x.due ? x.due.slice(5).replace('-', '/') : '—')}</span><span class="rm-x ph-none"></span>`
-                    : `<input type="date" class="rm-date${x.due ? '' : ' empty'}${x.due && x.due < today ? ' over' : (x.due === today ? ' now' : '')}"
-                        value="${esc(x.due || '')}" onclick="event.stopPropagation()" onchange="app.setRemDue('${x.src}','${x.id}',this.value)" title="기한">
+                    : `${x.dueFromStep ? `<span class="rm-date ro${x.due < today && !x.done ? ' over' : ''}" title="이 줄은 날짜가 없어 메모(단계) 기한을 따릅니다 — 고치려면 메모 기한을 바꾸거나 오른쪽에 이 줄 날짜를 넣으세요">${esc(String(x.due).slice(5).replace('-', '/'))} 단계</span>` : ''}<input type="date" class="rm-date${x.due && !x.dueFromStep ? '' : ' empty'}${x.due && !x.dueFromStep && x.due < today ? ' over' : (x.due === today && !x.dueFromStep ? ' now' : '')}"
+                        value="${esc(x.dueFromStep ? '' : (x.due || ''))}" onclick="event.stopPropagation()" onchange="app.setRemDue('${x.src}','${x.id}',this.value)" title="기한">
                     <button class="rm-x" title="지우기" onclick="event.stopPropagation();app.delRemItem('${x.src}','${x.id}')">✕</button>`}
                 </div>`).join('')}`;
         }).join('') || this.dsBlock('rem', cur === 'all' ? 0 : all.length, 0, { what: '할 일', emptyTitle: '할 일이 없습니다', filterText: `‘${title}’ 목록`,
@@ -13244,7 +13393,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.blur()}">${esc(pick.title)}</textarea>
                 <div class="rm-detail-fields">
                     ${pick.src === 'step' || pick.src === 'job' ? `<div><i class="ph ph-calendar-blank"></i><span>기한</span><b>${esc(pick.due || '없음')}</b><em class="rm-from">${pick.src === 'job' ? (pick.dueLinked ? '제품 출고예정일에서' : '생산처에서') : '단계 메모에서'}</em></div>`
-                    : `<label><i class="ph ph-calendar-blank"></i><span>기한</span><input type="date" value="${esc(pick.due || '')}"
+                    : `${pick.dueFromStep ? `<div><i class="ph ph-calendar-blank"></i><span>메모 기한</span><b>${esc(pick.due)}</b><em class="rm-from">이 줄은 날짜가 없어 메모 기한을 따름</em></div>` : ''}<label><i class="ph ph-calendar-blank"></i><span>${pick.dueFromStep ? '이 줄 기한' : '기한'}</span><input type="date" value="${esc(pick.dueFromStep ? '' : (pick.due || ''))}"
                         onchange="app.setRemDue('${pick.src}','${esc(String(pick.id))}',this.value)"></label>`}
                     ${pick.src === 'rem' ? `<label><i class="ph ph-circle-half"></i><span>상태</span><select class="rm-sel" onchange="app.setRemStatus('${esc(String(pick.id))}',this.value)">
                         ${REM_STATUS.map(s2 => `<option${pick.status === s2 ? ' selected' : ''}>${s2}</option>`).join('')}</select></label>
@@ -14621,28 +14770,52 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.requestRender();
     }
     //  ② 반려1 — 합배송 판정용 배송 전 주문 전체(최소 칸). 페이지·몰·검색 필터와 무관. 60초 안 재호출은 건너뜀(force 제외).
-    _invalidateShipBundle() { const ix = this._shipBundleIdx; if (ix) { ix.at = 0; ix.gen = (ix.gen || 0) + 1; } }
+    _invalidateShipBundle() { const ix = this._shipBundleIdx; if (ix) { ix.at = 0; ix.gen = (ix.gen || 0) + 1; } this._shipAll = null; this._shipAllGen = (this._shipAllGen || 0) + 1; }
+    //  ③ 배송대상 안 출고 구분 고르기 — 고르면 배송 전 주문 전체(쪽 나눔 밖 포함)에서 거른다
+    setShipPlan(k) { this.orderShipSub = k || ''; this.orderSel = null; if (k) this._loadShipAll(); this.render(); }
+    async _loadShipAll() {
+        if (this._shipAll && (this._shipAll.loading || Date.now() - this._shipAll.at < 60000)) return;
+        const gen = this._shipAllGen || 0;
+        this._shipAll = { loading: true, at: 0, rows: null };
+        const rows = await this._loadAllShipTargets();
+        if ((this._shipAllGen || 0) !== gen) return;   // 받는 사이 동기화로 무효화 — 옛 응답은 버린다
+        const err = !!this._shipTargetsErr;
+        this._shipAll = { loading: false, at: Date.now(), rows: err ? null : rows, err }; this.requestRender();
+    }
     async _loadShipBundleIndex(force) {
         const ix = this._shipBundleIdx || (this._shipBundleIdx = { rows: null, at: 0, loading: false, err: null });
         if (ix.loading || (!force && !bundleIndexStale(ix))) return;
         ix.loading = true; const gen = ix.gen || 0;
         try {
-            const { data, error } = await this.supabase.from('channel_orders')
-                .select('mall_key,order_id,receiver_name,receiver_phone,receiver_address')
-                .eq('op_status', 'pre').limit(5000);
-            if (error) throw error;
-            ix.rows = data || []; ix.at = (ix.gen || 0) === gen ? Date.now() : 0; ix.err = null;   // 받는 사이 무효화됐으면 다음에 다시
+            const data = await this._fetchAllPre('id,mall_key,order_id,order_date,buyer_name,receiver_name,receiver_phone,receiver_address,invoice_no');
+            //  출고 구분(출고 가능·예약 대기·출고 지연)은 옵션 글자로 정한다 — 배송 전 주문 전체의 품목도 받는다
+            let rowsI = data || [];
+            try { const its = await fetchItems(this.supabase, rowsI.map(o => o.id), { strict: true }); const by = {}; (its || []).forEach(it => { (by[it.channel_order_id] = by[it.channel_order_id] || []).push(it); }); rowsI = rowsI.map(o => ({ ...o, items: by[o.id] || [] })); } catch (_) { /* 품목 못 받으면 집계만 이 쪽 기준 */ }
+            ix.rows = rowsI; ix.at = (ix.gen || 0) === gen ? Date.now() : 0; ix.err = null;   // 받는 사이 무효화됐으면 다음에 다시
         } catch (e) { ix.err = e; ix.rows = null; }
         ix.loading = false; this.requestRender();
     }
     //  출고 대상은 "보이는 쪽"이 아니라 전부다. 서버에서 op_status='pre' 만 받아 온다.
     //  예전엔 최근 500건 안에서만 골라서, 오래된 미출고 건이 조용히 빠졌다.
+    //  배송 전 주문 전부 — 1,000건씩 끝까지 받는다(한 번에 받으면 서버 상한에서 조용히 잘린다)
+    async _fetchAllPre(cols) {
+        const out = [], N = 1000;
+        for (let from = 0; from < 50000; from += N) {
+            const { data, error } = await this.supabase.from('channel_orders').select(cols)
+                .eq('op_status', 'pre').order('order_date', { ascending: false }).order('id').range(from, from + N - 1);
+            if (error) throw error;
+            out.push(...(data || []));
+            if (!data || data.length < N) break;
+        }
+        return out;
+    }
     async _loadAllShipTargets() {
-        const { data, error } = await this.supabase.from('channel_orders').select('*')
-            .eq('op_status', 'pre').order('order_date', { ascending: false }).limit(2000);
-        if (error) { this.showToast('배송대상을 불러오지 못했습니다: ' + error.message); return []; }
-        const list = data || [];
-        const items = await this._itemsFor(list.map(o => o.id));
+        let list;
+        this._shipTargetsErr = false;
+        try { list = await this._fetchAllPre('*'); } catch (error) { this._shipTargetsErr = true; this.showToast('배송대상을 불러오지 못했습니다: ' + error.message); return []; }
+        let items;
+        try { items = await fetchItems(this.supabase, list.map(o => o.id), { strict: true }); }
+        catch (error) { this._shipTargetsErr = true; this.showToast('배송대상 품목을 불러오지 못했습니다: ' + (error.message || error)); return []; }
         const byOrder = {};
         items.forEach(it => { (byOrder[it.channel_order_id] = byOrder[it.channel_order_id] || []).push(it); });
         return list.map(o => ({ ...o, items: byOrder[o.id] || [] }));
@@ -14958,13 +15131,40 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             || (filter === 'shipping' && this._orderState(o) === 'shipping')
             || (filter === 'done' && this._orderState(o) === 'done')
             || (filter === 'claim' && ['cancel', 'return', 'exchange'].includes(this._orderState(o)) && !this._isUnpaidCancel(o)));
-        const rows = this._applyTbl('orders', tabRows, (o, k) => ({
+        //  ③ 배송대상 = 출고 가능 / 출고 지연 / 예약 대기 (옵션의 예약 출고일로 나눔 — 12-03 사용성 리뷰)
+        const _pt = kstYMD();
+        const _ixr = this._shipBundleIdx && this._shipBundleIdx.rows;
+        const planAll = _ixr && _ixr.every(o => Array.isArray(o.items)) ? _ixr : null;
+        const planSub = filter === 'target' ? (this.orderShipSub || '') : '';
+        //  목록(서버)과 같은 조건 — 몰 · 검색어(주문번호·주문자·받는분·송장, 서버와 같은 정규화)
+        const _pm = this.orderMall || 'ALL';
+        const _pq = String(this.orderQuery || '').trim().replace(/[,()]/g, ' ').replace(/[%_]/g, ' ').trim().toLowerCase();
+        const _pqDead = !!String(this.orderQuery || '').trim() && !_pq;   // 원문은 있는데 정규화하면 빈 검색 — 서버 목록도 0건
+        const planMatch = o => !_pqDead && this._orderState(o) === 'pre' && (_pm === 'ALL' || String(o.mall_key || '') === _pm)
+            && (!_pq || [o.order_id, o.buyer_name, o.receiver_name, o.invoice_no].some(v => String(v || '').toLowerCase().includes(_pq)));
+        let planRows = tabRows;
+        if (planSub) {
+            const sa = this._shipAll;
+            const all = sa && sa.rows && Date.now() - sa.at < 600000 ? sa.rows : null;
+            if (!all && !(sa && (sa.loading || sa.err))) this._loadShipAll();
+            planRows = all ? all.filter(o => planMatch(o) && shipPlan(o, _pt).k === planSub) : [];
+        }
+        const planCnt = { ready: 0, late: 0, wait: 0 }, waitBy = {};
+        (planAll ? planAll.filter(planMatch) : tabRows.filter(o => this._orderState(o) === 'pre')).forEach(o => { const p = shipPlan(o, _pt); planCnt[p.k]++; if (p.k === 'wait') { const d = p.from || '~'; waitBy[d] = (waitBy[d] || 0) + 1; } });
+        const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+        const waitTxt = Object.keys(waitBy).sort().map(d => `${d === '~' ? '날짜 미기재' : md(d) + '~'} ${waitBy[d]}`).join(' · ');
+        const pchip = (k, tip) => `<button class="oms-plan p-${k}${planSub === k ? ' on' : ''}" title="${tip}" onclick="app.setShipPlan('${planSub === k ? '' : k}')">${SHIP_PLAN_LABEL[k]} <b>${planCnt[k]}</b></button>`;
+        const planBar = filter !== 'target' ? '' : `<div class="oms-planbar">
+                ${pchip('ready', '일반배송이거나 예약 출고일이 된 주문 — 지금 보낼 것')}${pchip('late', '보낼 수 있게 된 날(일반=주문일, 예약=출고 시작일)부터 3일 넘게 안 나간 주문')}${pchip('wait', '옵션에 적힌 예약 출고일(예: 2차 배송 12/21~)이 아직 안 된 주문')}
+                ${planSub ? `<button class="oms-plan" onclick="app.setShipPlan('')">모두 보기</button>` : ''}
+                <span class="oms-plan-note">${planCnt.wait ? `예약 대기 ${waitTxt}` : ''}${planAll ? '' : ' · 이 쪽 기준(전체 집계 불러오는 중)'}${planSub && !(this._shipAll && this._shipAll.rows) ? (this._shipAll && this._shipAll.err ? ' · 배송대상을 못 불러왔습니다 — 동기화 후 다시 고르세요' : ' · 전체 배송대상 불러오는 중') : ''}</span></div>`;
+        const rows = this._applyTbl('orders', planRows, (o, k) => ({
             order_id: String(o.order_id || ''), brand: oBrand(o), mall: oMall(o),
             order_date: String(o.order_date || ''), receiver: o.receiver_name || o.buyer_name || '',
             product: this._orderItemsSummary(o), qty: this._orderQtySum(o), state: this._orderLabel(o), invoice: o.invoice_no ? '있음' : '없음',
-        })[k] ?? '', tabRows);
+        })[k] ?? '', planRows);
         this._orderShownRows = rows;
-        const locallyNarrowed = tabRows.length !== (pg.rows || []).length || rows.length !== tabRows.length;
+        const locallyNarrowed = !!planSub || tabRows.length !== (pg.rows || []).length || rows.length !== tabRows.length;
         const pageFrom = rows.length ? (locallyNarrowed ? 1 : pg.page * pg.size + 1) : 0;
         const pageTo = rows.length ? (locallyNarrowed ? rows.length : Math.min(pg.total, pg.page * pg.size + rows.length)) : 0;
         const pageTotal = locallyNarrowed ? rows.length : pg.total;
@@ -14981,7 +15181,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const si = shipRowInfo(o, { today: _today, groups: _bg });
             const pre = this._orderState(o) === 'pre';
             const mates = pre && si.bundle ? bundleMates(o, _bg).map(k => { const [m, id] = k.split('|'); return `${id}(${m})`; }) : [];
+            const sp = pre ? shipPlan(o, _pt) : null;
             const tags = [
+                sp && sp.k === 'wait' ? `<span class="sf-tag sf-resv" title="옵션에 적힌 예약 출고일 — 아직 보내는 날이 아닙니다">예약 ${sp.from ? md(sp.from) + '~' : '(날짜 미기재)'}</span>` : '',
+                sp && sp.k === 'late' ? `<span class="sf-tag sf-latep" title="${this._vesc(sp.label)}">출고 지연</span>` : '',
                 pre && si.bundle ? `<span class="sf-tag sf-bundle" title="같은 받는분·연락처·주소의 배송 전 주문 ${si.bundle}건 더${_bsrc.scope === 'page' ? '(전체 목록을 못 받아 이 화면 기준)' : '(전체 배송 전 주문 기준)'} — 한 상자로 보낼지 확인: ${this._vesc(mates.join(', '))}">합배송 +${si.bundle}${_bsrc.scope === 'page' ? '·이 화면' : ''}</span>` : '',
                 si.split ? `<span class="sf-tag sf-split" title="한 주문의 품목이 나뉘어 배송됩니다(배송 단위가 다르거나 일부만 출고)">분할배송</span>` : '',
                 pre && !o.invoice_no ? (() => { const w = this._epostExcludeReason(o); return w && w !== '몰 상태 미확인' ? `<span class="sf-tag sf-no" title="체크해도 발번에서 빠집니다">발번 제외: ${this._vesc(w)}</span>` : ''; })() : '',
@@ -15007,7 +15210,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     <button class="ord-cs" title="이 주문으로 CS 접수" onclick="event.stopPropagation();app.csFromOrder('${this._vesc(String(o.order_id))}','${this._vesc(String(o.mall_key || ''))}')">CS</button></td>
                 <td class="ord-brand" title="${this._vesc(oBrand(o))}" style="padding:10px;white-space:nowrap">${oBrand(o) ? this._vesc(oBrand(o)) : '<span style="color:var(--text-muted)">미연결</span>'}</td>
                 <td class="ord-mall" style="padding:10px">${(() => { const _mc = this._mallBrand(o.mall_key)?.brand_color || '#6366f1', _ml = oMall(o); return `<span title="${this._vesc(_ml)}" style="font-size:0.72rem;padding:2px 9px;border-radius:10px;background:${_mc}22;color:var(--text-main);display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:${_mc};flex-shrink:0"></span>${this._vesc(_ml)}</span>`; })()}</td>
-                <td class="ord-date" style="padding:10px;color:var(--text-muted);font-size:0.82rem">${this._orderListDateText(o.order_date) || '-'}${_sc.pre && _sc.si.age != null ? `<div class="sf-age${_sc.si.age >= 3 ? ' sf-late' : ''}" title="주문일부터 오늘까지(출고 전)">경과 ${ageText(_sc.si.age)}</div>` : ''}</td>
+                <td class="ord-date" style="padding:10px;color:var(--text-muted);font-size:0.82rem">${this._orderListDateText(o.order_date) || '-'}${_sc.pre && _sc.si.age != null ? `<div class="sf-age${shipPlan(o, _pt).k === 'late' ? ' sf-late' : ''}" title="주문일부터 오늘까지(출고 전) — 빨간색은 출고 지연(예약 주문은 예약 출고일 기준)">경과 ${ageText(_sc.si.age)}</div>` : ''}</td>
                 <td style="padding:10px">${o.receiver_name || o.buyer_name || '-'}</td>
                 <td style="padding:10px;font-size:0.88rem">${prodCell}</td>
                 <td style="padding:10px;text-align:center">${this._orderQtySum(o)}</td>
@@ -15043,7 +15246,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <label class="sales-mobile-work"><span>판매 업무</span><select onchange="app.switchAppTab('${this._vesc(this._renderingWin || '')}',this.value)"><option value="orders" selected>주문·배송</option><option value="cs">교환·반품·CS</option><option value="analysis">고객 분석</option></select></label>
             <div class="mp-seg oms-tabrow order-view-tabs" style="margin-bottom:12px">
                 ${tab('target', '배송대상', counts.target)}${tab('shipping', '배송중', counts.shipping)}${tab('done', '완료', counts.done)}${tab('all', '전체', counts.all)}<span class="tip-wrap order-help">${tipHTML('ship_ready', TIPS)}</span>
-            </div>
+            </div>${planBar}
             <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
                 <div style="position:relative;flex:1;min-width:220px;max-width:380px">
                     <i class="ph ph-magnifying-glass" style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:0.95rem"></i>
@@ -15053,10 +15256,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 </div>
                 ${this.orderQuery ? `<button class="mbtn" id="oms-q-clear">검색 지우기</button>` : ''}
                 <span style="margin-left:auto;font-size:0.82rem;color:var(--text-muted);font-variant-numeric:tabular-nums">
-                    ${pageTotal ? `${pageFrom.toLocaleString()}–${pageTo.toLocaleString()} / 총 ${pageTotal.toLocaleString()}건` : '0건'}
+                    ${planSub ? `${SHIP_PLAN_LABEL[planSub] || ''} ${rows.length < planRows.length ? `${rows.length.toLocaleString()} / ` : ''}${planRows.length.toLocaleString()}건` : pageTotal ? `${pageFrom.toLocaleString()}–${pageTo.toLocaleString()} / 총 ${pageTotal.toLocaleString()}건` : '0건'}
                 </span>
-                <button class="mbtn" id="oms-prev" ${pg.page <= 0 ? 'disabled style="opacity:.4"' : ''}><i class="ph ph-caret-left"></i> 이전</button>
-                <button class="mbtn" id="oms-next" ${(pg.page + 1) * pg.size >= pg.total ? 'disabled style="opacity:.4"' : ''}>다음 <i class="ph ph-caret-right"></i></button>
+                ${planSub ? '' : `<button class="mbtn" id="oms-prev" ${pg.page <= 0 ? 'disabled style="opacity:.4"' : ''}><i class="ph ph-caret-left"></i> 이전</button>
+                <button class="mbtn" id="oms-next" ${(pg.page + 1) * pg.size >= pg.total ? 'disabled style="opacity:.4"' : ''}>다음 <i class="ph ph-caret-right"></i></button>`}
             </div>
             <div class="table-container" style="overflow-x:auto">
                 <table class="mtbl ord-tbl" style="width:100%;border-collapse:collapse;min-width:720px">
@@ -15073,7 +15276,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
 
     bindOrdersEvents() {
         this.appContainer.querySelectorAll('.oms-tab').forEach(t => t.onclick = () => {
-            this.orderFilter = t.dataset.f;
+            this.orderFilter = t.dataset.f; this.orderShipSub = '';
             this.orderSel = null; this.salesMobileDetail = false;
             this.track?.('orders', ORDER_FILTER_ACTION[t.dataset.f]);
             if (this.opage) this.opage.page = 0;
@@ -18297,19 +18500,23 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this._newsLoading = true;
         try {
             const snapSince = arAddDays(kstDay(Date.now()), -35);
-            const [cols, items, comps, snaps, igLog] = await Promise.all([
+            const [cols, items, comps, snaps, igLog, igOk] = await Promise.all([
                 this._newsColumns(),
                 this.supabase.from('news_items').select('*').in('kind', ['resale', 'competitor_post'])
                     .order('published_at', { ascending: false, nullsFirst: false }).limit(400),
                 this.supabase.from('competitors').select('*').order('name'),
                 loadFollowerSnapshots(this.supabase, snapSince).catch(() => []),
                 //  '조회 불가' 핸들(수집기가 sync_log 에 남김) — 못 읽어도 뉴스는 그대로 뜬다
-                Promise.resolve(this.supabase.from('sync_log').select('run_at,detail').eq('type', 'ig:competitors')
-                    .order('run_at', { ascending: false }).limit(1)).catch(() => ({ data: [] })),
+                Promise.resolve(this.supabase.from('sync_log').select('run_at,result,detail').eq('type', 'ig:competitors')
+                    .order('run_at', { ascending: false }).limit(1)).catch(e => ({ data: [], error: e || 'sync_log' })),
+                //  마지막 '성공·부분 성공' 수집 — 신선도 띠(멈춤 N일째)에 쓴다
+                Promise.resolve(this.supabase.from('sync_log').select('run_at,result,detail').eq('type', 'ig:competitors').or('result.eq.ok,detail->>ok.gt.0')   // 부분 성공(한 계정이라도 읽음)도 수집된 날
+                    .order('run_at', { ascending: false }).limit(1)).catch(e => ({ data: [], error: e || 'sync_log' })),
             ]);
             const bad = [items, comps].find(r => !r || r.error);
             if (bad) throw new Error((bad && bad.error && bad.error.message) || 'news load failed');
             this.compUnreach = unreachableHandles((igLog && !igLog.error && igLog.data) || []);
+            this.compSyncHealth = compSyncHealth((igLog && !igLog.error && igLog.data) || [], (igOk && !igOk.error && igOk.data) || [], { logErr: !igLog || !!igLog.error || !igOk || !!igOk.error });
             this.newsItems = items.data || [];
             this.newsCols = { review: cols.customer, trend: cols.compete,
                 resale: this.newsItems.filter(i => i.kind === 'resale'),

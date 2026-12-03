@@ -134,3 +134,50 @@ export function epostDisabledReason({ checked = 0, filter = 'target', busy = fal
     if (!checked) return '발번할 주문을 먼저 체크하세요';
     return '';
 }
+
+//  ── 출고 구분(12-03 사용성 리뷰 ③) ─────────────────────────────
+//  '배송대상' 한 덩어리에 일반배송과 예약배송(옵션 '2차 배송 (12/21~ 순차발송)'·'프리오더 (3-4주 소요)')이 섞여 있었다.
+//  옵션·상품명에서 출고 시작일을 읽어 셋으로 나눈다.
+//    wait  예약 대기 — 출고 시작일이 아직 안 옴(날짜 모르는 프리오더 포함)
+//    late  출고 지연 — 출고 가능해진 날(일반=주문일, 예약=시작일)부터 LATE_DAYS일 넘게 안 나감
+//    ready 출고 가능 — 나머지
+export const LATE_DAYS = 3;   // 목록의 '경과' 빨간색 기준(sf-late)과 같다
+const addDays = (d, n) => { const t = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) + n * DAY); return t.toISOString().slice(0, 10); };
+//  한 품목 글자 → { from:'YYYY-MM-DD'|'' , resv:bool, text }
+export function itemShipFrom(text, orderDay) {
+    const all = String(text || '');
+    const RESV = /프리오더|pre-?order|예약|순차\s*(발송|배송)|[0-9]\s*차\s*배송/i;
+    const resv = RESV.test(all);
+    //  날짜는 배송 관련 칸에서만 — 'size=(1/2)'·'color=1/2 그레이' 를 날짜로 읽지 않게
+    const t = all.split(/[,\n]/).filter(f => RESV.test(f) || /배송|발송|출고/.test(f)).join(' , ');
+    const md = t.match(/(?:^|[^0-9])(1[0-2]|0?[1-9])\s*[/.]\s*(3[01]|[12][0-9]|0?[1-9])(?![0-9])\s*(?:일)?\s*(~|이내|순차|발송|출고|부터|이후|\))/);
+    if (md && orderDay) {
+        let y = +orderDay.slice(0, 4);
+        let d = `${y}-${String(md[1]).padStart(2, '0')}-${String(md[2]).padStart(2, '0')}`;
+        if (d < addDays(orderDay, -60)) d = `${y + 1}${d.slice(4)}`;   // 12월 주문의 '1/5~' 는 다음 해
+        //  '12/18 이내 발송' 은 늦어도 그날까지 — 그날을 출고 기준으로 본다
+        return { from: d, resv: true, text: md[0].trim() };
+    }
+    const wk = t.match(/(\d+)\s*(?:[-~]\s*\d+\s*)?주\s*(?:소요|이내|후)/);
+    if (wk && orderDay && resv) return { from: addDays(orderDay, +wk[1] * 7), resv: true, text: `${wk[1]}주~` };
+    return { from: '', resv, text: resv ? '예약' : '' };
+}
+export function shipPlan(o, today) {
+    const od = ymd(o?.order_date) && ymdKst(o.order_date);
+    let from = '', resv = false, unknown = false, label = '';
+    (o?.items || []).forEach(it => {
+        const r = itemShipFrom(`${it.product_name || ''} ${it.option_name || ''}`, od);
+        if (!r.resv) return;
+        resv = true;
+        if (r.from) { if (r.from > from) { from = r.from; label = r.text; } } else unknown = true;
+    });
+    if (resv && unknown) return { k: 'wait', from: '', label: '예약(날짜 미기재)', late: 0 };
+    if (resv && from > today) return { k: 'wait', from, label: `${+from.slice(5, 7)}/${+from.slice(8, 10)}~ 출고`, late: 0 };
+    const base = resv ? from : od;
+    const late = base ? ageDays(base, today) : null;
+    if (late != null && late >= LATE_DAYS) return { k: 'late', from: base, label: `${resv ? '예약일' : '주문일'}부터 ${late}일`, late };
+    return { k: 'ready', from: base, label: resv ? `예약 ${+from.slice(5, 7)}/${+from.slice(8, 10)} 도래` : '', late: late || 0 };
+}
+export const SHIP_PLAN_LABEL = { ready: '출고 가능', wait: '예약 대기', late: '출고 지연' };
+//  주문 시각(UTC 저장) → 한국 날짜
+function ymdKst(v) { const s = String(v); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const d = new Date(s); return isNaN(d) ? s.slice(0, 10) : new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10); }

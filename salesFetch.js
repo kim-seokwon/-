@@ -64,25 +64,27 @@ export async function fetchByMonth(build, fromISO, toISO, { onPage, minParts = 4
 
 //  주문 id 들의 상품줄 — 100개씩(URL 길이) 나눠 동시에 최대 conc 개.
 //  itemPool: 여러 번 나눠 부르는 상품줄 요청이 같은 동시 한도를 나눠 쓴다(원본 페이지가 올 때마다 바로 넣는다).
-export function itemPool(sb, { chunk = 100, conc = 8 } = {}) {
+//  strict: 한 묶음이라도 실패하면 전체를 실패로(빈 품목으로 '정상 분류'되면 안 되는 곳 — 출고 구분)
+export function itemPool(sb, { chunk = 100, conc = 8, strict = false } = {}) {
     const queue = [];
     let live = 0;
     const pump = () => {
         while (live < conc && queue.length) {
-            const { ids, done } = queue.shift();
+            const { ids, done, fail } = queue.shift();
             live++;
             Promise.resolve(sb.from('channel_order_items').select('*').in('channel_order_id', ids))
                 .then(({ data, error }) => {
                     if (error) console.warn('[items] load fail:', error.message || error);   // 예전처럼 그 묶음만 비우고 화면은 뜬다
+                    if (error && strict) return fail(error);
                     done(data || []);
-                }, e => { console.warn('[items] load fail:', e?.message || e); done([]); })
+                }, e => { console.warn('[items] load fail:', e?.message || e); if (strict) fail(e); else done([]); })
                 .finally(() => { live--; pump(); });
         }
     };
     return ids => {
         if (!ids || !ids.length) return Promise.resolve([]);
         const ps = [];
-        for (let i = 0; i < ids.length; i += chunk) ps.push(new Promise(done => queue.push({ ids: ids.slice(i, i + chunk), done })));
+        for (let i = 0; i < ids.length; i += chunk) ps.push(new Promise((done, fail) => queue.push({ ids: ids.slice(i, i + chunk), done, fail })));
         pump();
         return Promise.all(ps).then(x => x.flat());
     };

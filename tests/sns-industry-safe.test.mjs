@@ -25,7 +25,7 @@ test('게시물 없는 계정도 stamp 가 멈추지 않는다', () => {
 test('로딩 · 수집 실패(+다시 시도) · 자료 없음을 다르게 보인다', () => {
     assert.match(render, /if \(!this\._newsLoaded\) return[^\n]*불러오는 중/);
     assert.match(render, /if \(this\._newsError\) return[^\n]*불러오지 못했습니다[^\n]*app\.retryNews\(\)/);
-    assert.match(render, /표시할 계정이 없습니다/);
+    assert.match(render, /compEmptyHtml\(compEmpty\(\{ accounts:/);   //  ⑩ 빈 화면은 원인(미연결·멈춤·조건·없음)+버튼
     assert.match(main, /retryNews\(\) \{ if \(this\._newsLoading\) return;/);
     assert.match(css, /\.sns-news-retry\{/);
 });

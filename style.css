@@ -6878,3 +6878,65 @@ body[data-density="loose"] .macwin-body table td,body[data-density="loose"] .mac
 
 /* 145: 설정 › 광고 판정 기준 — 브랜드 밑 4단 구간 줄 */
 .adr-tierline{font-size:11px;font-weight:600;color:var(--text-muted);margin-top:3px;white-space:normal;max-width:210px;line-height:1.4}
+
+/* 12-03 경쟁 브랜드 — 오른쪽 게시물 칸이 좁을 때 3열로 잘리던 것: 칸 폭에 맞춰 열 수를 정한다 */
+.sns-news-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))!important}
+.sns-news-post b{word-break:keep-all;overflow-wrap:anywhere}
+
+/* 12-03 경쟁 브랜드 탭(인스타 계정 / 자사몰 상품) */
+.csku-tabs{display:flex;gap:4px;padding:10px 14px 0}
+.csku-tabs button{border:0;background:transparent;padding:6px 12px;border-radius:8px;font-size:13px;color:var(--text-muted);cursor:pointer}
+.csku-tabs button.on{background:rgba(37,99,235,.1);color:var(--accent,#2563eb);font-weight:600}
+.csku-q{border:.5px solid var(--card-border);border-radius:8px;padding:6px 10px;font-size:13px;background:transparent;color:inherit;width:160px}
+.csku-wrap{flex:1;min-height:0;overflow:auto;padding:0 0 60px}
+.csku-table{width:100%;border-collapse:collapse;font-size:13px}
+.csku-table thead th{position:sticky;top:0;background:var(--card-bg);z-index:1;text-align:left;padding:6px 8px;border-bottom:1px solid var(--pane-line,var(--card-border));white-space:nowrap;vertical-align:top}
+.csku-sort{border:0;background:none;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer;padding:0}
+.csku-sort.on{color:inherit}
+.csku-f{display:block;margin-top:4px;font-size:12px;max-width:120px;border:.5px solid var(--card-border);border-radius:6px;background:transparent;color:inherit;padding:2px 4px}
+.csku-f.on{border-color:var(--accent,#2563eb);color:var(--accent,#2563eb)}
+.csku-table td{padding:7px 8px;border-bottom:.5px solid var(--card-border);white-space:nowrap}
+.csku-table td.csku-name{white-space:normal;min-width:180px}
+.csku-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.csku-table tbody tr{cursor:pointer}
+.csku-table tbody tr:hover{background:rgba(127,127,127,.06)}
+.csku-table tbody tr.on{background:rgba(37,99,235,.08)}
+.csku-table em{font-style:normal;font-size:10px;font-weight:700;color:#16a34a;margin-left:4px}
+.csku-more{padding:10px;font-size:12px;color:var(--text-muted);text-align:center}
+.csku-detail h2{font-size:20px;margin:4px 0 14px;line-height:1.35}
+.csku-detail h3{font-size:16px;margin:0 0 4px}
+.csku-shop{font-size:12px;color:var(--text-muted)}
+.csku-detail dl{display:grid;grid-template-columns:88px 1fr;gap:8px 10px;font-size:14px;margin:0 0 16px}
+.csku-detail dt{color:var(--text-muted)}
+.csku-detail dd{margin:0}
+.csku-note{font-size:12px;color:var(--text-muted);line-height:1.5;margin:8px 0}
+.csku-pivotwrap{overflow:auto}
+.csku-pivot{border-collapse:collapse;font-size:13px;width:100%}
+.csku-pivot th,.csku-pivot td{padding:6px 7px;border-bottom:.5px solid var(--card-border);text-align:right;white-space:nowrap}
+.csku-pivot th:first-child{text-align:left}
+.csku-pivot thead th{font-size:12px;color:var(--text-muted);font-weight:600}
+.csku-pivot tr.on{background:rgba(37,99,235,.08)}
+.csku-pivot td button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-decoration:underline dotted}
+@media (max-width:900px){.csku-q{width:110px}.csku-table td:nth-child(6),.csku-table th:nth-child(6){display:none}}
+.csku-pivot tfoot th,.csku-pivot tfoot td{border-top:1px solid var(--card-border);border-bottom:0}
+.csku-pivot td.on{background:rgba(37,99,235,.16);border-radius:4px}
+.colf-date .colf-b{display:flex;flex-direction:column;gap:4px}
+.colf-p{display:flex;justify-content:space-between;border:0;background:none;padding:7px 9px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer;color:inherit;text-align:left}
+.colf-p:hover{background:var(--hover,rgba(0,0,0,.05))}.colf-p.on{background:rgba(10,132,255,.14);color:#0a84ff;font-weight:600}
+.colf-p em{font-style:normal;color:var(--text-muted)}
+.colf-range{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:8px 9px 2px;border-top:.5px solid var(--card-border);margin-top:4px;font-size:12px}
+.colf-range b{width:100%;font-weight:600;color:var(--text-muted)}.colf-range input{font:inherit;font-size:12px;padding:3px 4px;border:1px solid var(--card-border);border-radius:6px;background:transparent;color:inherit}
+.colf.colf-date{width:250px}.colf-range{flex-wrap:nowrap}.colf-range b{display:none}.colf-range input{flex:1;min-width:0}
+.colf-range::before{content:'기간';font-weight:600;color:var(--text-muted);flex:none}
+.oms-planbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-4px 0 12px}
+.oms-plan{border:1px solid var(--card-border);background:var(--card-bg);color:var(--text-main);border-radius:999px;padding:5px 12px;font:inherit;font-size:.82rem;cursor:pointer}
+.oms-plan b{margin-left:3px}.oms-plan.p-ready b{color:#16a34a}.oms-plan.p-late b{color:#dc2626}.oms-plan.p-wait b{color:#7c3aed}
+.oms-plan.on{background:#0a84ff;border-color:#0a84ff;color:#fff}.oms-plan.on b{color:#fff}
+.oms-plan-note{font-size:.76rem;color:var(--text-muted)}
+.sf-tag.sf-resv{background:rgba(124,58,237,.12);color:#7c3aed}.sf-tag.sf-latep{background:rgba(220,38,38,.12);color:#dc2626}
+.sns-fresh-bar{margin:8px 8px 10px;padding:10px 12px;border:1px solid #f59e0b;background:rgba(245,158,11,.10);border-radius:10px;font-size:.8rem;line-height:1.45}
+.sns-fresh-bar b{display:flex;gap:6px;align-items:center;color:#b45309}
+.sns-fresh-bar p{margin:4px 0 0}
+.sns-fresh-bar .fix{font-weight:600}
+.sns-fresh-bar .note{color:var(--text-muted);font-size:.74rem}
+.sns-fresh-bar .sns-news-retry{margin-top:8px}
