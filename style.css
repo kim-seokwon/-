@@ -7031,3 +7031,6 @@ details.sns-fresh-bar.compact p{font-size:11.5px;margin:6px 0 0}
   .mac-desktop.one-screen .macwin.one{left:0;border-left:0}
   .mac-desktop.one-screen .one-bar{display:none}
 }
+
+/* 12-04 최근 주문 0원 → 취소·반품·입금 대기 꼬리표 */
+.ord-tag{display:inline-block;font-size:0.7rem;font-weight:700;padding:1px 6px;border:1px solid;border-radius:6px;line-height:1.4;vertical-align:1px}

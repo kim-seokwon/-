@@ -2792,6 +2792,26 @@ class BhasApp {
     _isRefund(o) { return isRefund(o, this._orderState(o)); }
     _isUnpaidCancel(o) { return isUnpaidCancel(o, this._orderState(o)); }
     //  주문 한 건의 상태 이름 — 입금 전 취소는 '취소'와 따로 보인다
+    //  12-04 사장님 "0원 주문 뭐야 — 명확하게 표시를 해야지": 취소·반품·입금 대기는 0원 대신 꼬리표 + 원래 금액(취소는 줄 그음).
+    //  입금되면 같은 주문 줄(mall_key+order_id 고유)의 결제액이 채워지고 꼬리표가 사라진다 — 새 줄로 다시 뜨지 않는다.
+    _orderPriceHtml(o) {
+        const s = this._orderState(o), raw = o.pay_amount, pay = Number(raw) || 0;
+        const orig = Number(o.fin_order_amount) || Number(o.order_amount) || 0;
+        const tag = (t, c) => `<span class="ord-tag" style="color:${c};border-color:${c}">${t}</span>`;
+        const amt = (n, strike) => n ? `<span style="${strike ? 'text-decoration:line-through;' : ''}color:var(--text-muted);font-weight:500">${Number(n).toLocaleString()}원</span>` : '';
+        const won = n => `${Number(n).toLocaleString()}원`;
+        if (s === 'cancel' || s === 'return') {
+            const name = s === 'return' ? '반품' : (isUnpaidCancel(o, s) ? '입금 전 취소' : '취소');
+            //  부분 취소·반품 — 남은 결제액이 있으면 그걸 보이고 원래 금액은 줄 그어 옆에
+            if (pay > 0 && (!orig || pay < orig)) return `${tag('부분 ' + (s === 'return' ? '반품' : '취소'), '#dc2626')} ${amt(orig, true)} ${won(pay)}`;
+            return `${tag(name, '#dc2626')} ${amt(Math.max(orig, pay), true)}`;
+        }
+        if (!pay && (o.fin_unpaid === true || o.raw?.paid === 'F')) return `${tag('입금 대기', '#d97706')} ${amt(orig, false)}`;
+        //  결제액이 아직 안 들어온 것(null)은 0원이 아니다 — 주문금액을 보이고 '결제액 미확인'
+        if ((raw == null || raw === '') && orig) return `${tag('결제액 미확인', '#64748b')} ${amt(orig, false)}`;
+        if (raw == null || raw === '') return '<span style="color:var(--text-muted)">-</span>';   // 금액 정보 자체가 없음 — 0원으로 단정하지 않는다
+        return won(pay);
+    }
     _orderLabel(o, base) { const s = this._orderState(o); return unpaidStateLabel(o, s, base ?? this._opLabel(s)); }
     // 교환(금액 환급 없음)
     _isExchange(o) { return this._orderState(o) === 'exchange'; }
@@ -3187,7 +3207,7 @@ class BhasApp {
                 `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0"><span style="color:var(--text-muted)">채널</span><b>${ch}</b></div>` +
                 `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0"><span style="color:var(--text-muted)">주문일</span><b>${o.order_date ? localYMD(o.order_date) : '-'}</b></div>` +
                 `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0"><span style="color:var(--text-muted)">고객</span><b>${this._vesc(o.receiver_name || o.buyer_name || '-')}</b></div>` +
-                `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0"><span style="color:var(--text-muted)">결제</span><b>${won(o.pay_amount || 0)}원</b></div>` +
+                `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0"><span style="color:var(--text-muted)">결제</span><b>${this._orderPriceHtml(o)}</b></div>` +
                 `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0"><span style="color:var(--text-muted)">상태</span><b>${this._orderLabel(o, stateLabel[stt] || stt || '-')}</b></div>` +
                 `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--card-border);color:var(--text-muted)">${this._vesc(this._orderItemsSummary(o))}</div>`,
                 link: { label: '주문 전체', action: "app.switchView('orders')" } };
@@ -3195,7 +3215,7 @@ class BhasApp {
                 <span class="home-order-brand" style="color:${bcol}" title="${this._vesc(br)}">${this._vesc(br)}</span>
                 <span class="home-order-time">${dtStr}</span>
                 <span class="home-order-product" title="${this._vesc(this._orderItemsSummary(o))}">${this._vesc(this._orderItemsSummary(o))}</span>
-                <span class="home-order-price">${won(o.pay_amount || 0)}원</span>
+                <span class="home-order-price">${this._orderPriceHtml(o)}</span>
             </div>`;
         }).join('') || '<div style="color:var(--text-muted);font-size:0.8rem;padding:10px 0">주문 없음</div>';
 
