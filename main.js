@@ -5,7 +5,8 @@ import { TIPS, MANUAL, searchManual } from './helpDict.js';
 import { orgScopedClient, pickActiveOrg, ORG_KEY, ORG_FLAG } from './org-scope.js';
 import { tipHTML, initTips } from './helpWidget.js';
 import { brandAccessOf, brandUserGroups, brandDeleteImpact } from './brandScope.js';
-import { dueLabel, taskTitle, csOpenBreakdown } from './homeQueue.js';   //  ① 홈 미처리/실적 분리
+import { dueLabel, taskTitle, csOpenBreakdown } from './homeQueue.js';
+import { shootPlan, nextSampleState, isShootTitle, shootFromNote, shootFromReminder, withSample } from './shootCheck.js';   //  12-03 촬영 안전장치   //  ① 홈 미처리/실적 분리
 import { shipKey, shipRowInfo, bundleGroups, bundleSource, bundleMates, bundleIndexStale, ageText, shipRunRows, shipSteps, epostDisabledReason, shipPlan, SHIP_PLAN_LABEL } from './shipFlow.js';
 import { docSeriesKey, docBrandId, docCopyOf, fileVersionMap, docActions, docAccess } from './docLibrary.js';
 import { PURPOSE, PURPOSE_HINT, purposeOf, PAY_TERMS, quoteProblems, validity as quoteValidity, quoteChain } from './quoteFlow.js';   //  12 견적서 용도·검증·확정 뒤 연결
@@ -209,6 +210,7 @@ class BhasApp {
         if (!flag || !(this._orgIds || []).includes(orgId)) return false;
         try { localStorage.setItem(ORG_KEY, orgId); } catch (_e) { /* 막힘 */ }
         this._activeOrg = pickActiveOrg({ orgIds: this._orgIds, stored: orgId, flag });
+        this._shootNotesLoaded = false;   //  촬영 점검은 새 조직으로 다시 붙인다(진행 중 샘플 저장은 그 메모 것이라 끝까지 둔다 — 루프 둘이 겹치지 않게)
         return this._activeOrg === orgId;
     }
     // 저장이 안 되는 상태로 화면만 띄워두지 않는다 — 곧장 로그인으로 보낸다
@@ -3192,6 +3194,7 @@ class BhasApp {
             const d = new Date(x.date);
             if (d.getFullYear() === yy && d.getMonth() === moIdx) (jobsByDay[d.getDate()] ||= []).push(x);
         });
+        const shootSp = this._shootData();   //  12-03 촬영 안전장치
         const remLateN = this._remLateCount();   // ④ 할 일 화면 '지연' 타일과 같은 함수
         const remList = (() => {
             const t = kstYMD();
@@ -3370,6 +3373,7 @@ class BhasApp {
                 </div>
             </div>
 
+            ${this._shootWarnBar(shootSp)}
             <section class="home-mode-pane" data-pane="sales"${homeMode === 'sales' ? ' data-cur' : ''}${this._ordersDenied ? ' data-denied' : ''}>
             <!-- 매출 홈(11-24 사장님): 왼쪽 = KPI / 채널 막대 + 브랜드 비율 나란히 · 오른쪽 = 최근 주문이 왼쪽 두 줄 높이를 꽉 채운다 -->
 ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var(--text-muted);font-size:0.85rem">권한 없음 — 주문·매출 메뉴가 꺼진 계정입니다. 필요하면 관리자에게 요청하세요.</div>' : ''}
@@ -3414,6 +3418,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <section class="home-mode-pane" data-pane="todos"${homeMode === 'todos' ? ' data-cur' : ''}>
             <!-- ═══ 블록 2: 할 일 · 통합 캘린더 ═══ -->
             ${sectionHead('ph-list-checks', '할 일 · 통합 캘린더', '메모 체크 · 시즌 할 일 · 생산 작업 · 시즌 마감까지 한데')}
+            <div style="margin-bottom:0.9rem">${panel(`촬영 점검${shootSp.warnN ? ` <span style="color:#ef4444">· 연기 판단 ${shootSp.warnN}건</span>` : ''}`, this._shootCardHTML(shootSp))}</div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0.9rem;align-items:stretch">
                 ${panel('할 일', remList,
                     `${remLateN ? `<span class="home-rem-late" style="font-size:0.76rem;color:#ef4444;font-weight:700;cursor:pointer;margin-right:10px" title="할 일 화면 '지연'과 같은 기준" onclick="app.setRemList('late');app.switchView('reminders')">지연 ${remLateN}건</span>` : ''}<span style="font-size:0.76rem;color:var(--primary);cursor:pointer" onclick="app.switchView('reminders')">전체 →</span>`, true)}
@@ -10695,6 +10700,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             this._noteLoaded = true;
             if (!r.rows) throw r.state.error;   // 실패 — 목록은 마지막 정상본 유지(_dsLoad), 아래 보조 조회는 건너뜀
             //  200장 밖으로 밀린 제품 메모 장을 다시 붙인다
+            this._shootNotesLoaded = false;   //  촬영 메모(200장 밖) 다시 붙이기 — 홈 _shootData 가 부른다
             if (this._itemNotesLoaded) { this._itemNotesLoaded = false; this._loadItemNotes().then(() => this.requestRender()).catch(() => {}); }
             if (!this.noteSel && this.noteList.length) this.noteSel = this.noteList[0].id;
             //  폴더 권한 (045 를 안 돌렸으면 조용히 비워 둔다 — 화면은 그대로 돈다)
@@ -12265,6 +12271,139 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     linkFindClose() { setTimeout(() => document.getElementById('np-link-hits')?.classList.remove('on'), 150); }
 
+
+    // ── 촬영 안전장치 (12-03 사장님: 샘플이 안 나와 촬영 무산) ──────────
+    //  촬영 = 제목에 '촬영' 이 든 날짜 메모(시즌 단계) · 할 일. 샘플 상태는 그 메모 메타 samples 에 둔다.
+    _shootData() {
+        if (!this._noteLoaded && !this._noteLoading) setTimeout(() => this.loadNotes?.(), 0);
+        if (!this._itemsLoaded && !this._itemsLoading && this.currentUser?.role !== 'CLIENT') setTimeout(() => this.loadItems?.(), 0);
+        if (this._noteLoaded && !this._shootNotesLoaded && !this._shootNotesP) setTimeout(() => this._loadShootNotes().then(() => this.requestRender()).catch(() => {}), 0);
+        //  변환 규칙은 shootCheck.js 하나 — 텔레그램 알림(shoot-alert.mjs)과 같은 판정
+        //  지금 조직 것만 — 봇(ORG_ID)과 같은 범위. 앱 전체 읽기엔 아직 조직 거르기가 없어 여기서 거른다
+        //  조직이 정해지기 전엔 보류(빈 점검) — 조직 값이 있는 행만(운영 DB 네 표 모두 org_id 빈 행 0, 12-03 확인)
+        const org = this._activeOrg, mine = x => !!org && x.org_id === org;
+        const notes = (this.noteList || []).filter(n => mine(n) && isShootTitle(n.title)).map(shootFromNote);
+        const rems = (this.remList || []).filter(r => mine(r) && isShootTitle(r.title)).map(shootFromReminder);
+        return shootPlan({ shoots: [...notes, ...rems], items: (this.pItems || []).filter(mine), seasons: this._seasons().filter(p => mine(p) && !this._isTestSeason(p)),
+            today: kstYMD(), toYmd: v => this._toYmd(v) });
+    }
+    //  최근 200장 밖으로 밀린 촬영 메모도 붙인다 — 텔레그램 알림(shoot-alert.mjs)과 같은 범위(제목에 '촬영')
+    async _loadShootNotes(force) {
+        if (!this._shootNotesP) this._shootNotesP = (async () => {
+            const org = this._activeOrg;
+            if (!org) { this._shootNotesLoaded = true; return; }
+            const { data, error } = await this.supabase.from('notes').select('*').eq('org_id', org).ilike('title', '%촬영%');
+            if (error) throw error;
+            if (org !== this._activeOrg) return;   //  그 사이 조직을 바꿨다 — 이전 조직 응답 버림
+            const fresh = new Map((data || []).map(r => [String(r.id), r]));
+            const have = new Set((this.noteList || []).map(n => String(n.id)));
+            //  평소엔 없는 장만 붙이고, 저장 실패 뒤(force)엔 DB 최신본으로 갈아끼운다
+            this.noteList = force ? [...(this.noteList || []).filter(n => !fresh.has(String(n.id))), ...fresh.values()]
+                : [...(this.noteList || []), ...[...fresh.values()].filter(r => !have.has(String(r.id)))];
+            this._shootNotesLoaded = true;
+        })().finally(() => { this._shootNotesP = null; });
+        return this._shootNotesP;
+    }
+    //  샘플 상태 저장 — 메모마다 저장 줄 하나. 확정본(DB 응답)과 아직 안 저장된 클릭(번호 붙임)을 따로 들고,
+    //  화면 = 확정본 + 남은 클릭. 다른 직원과 겹치면(updated_at 바뀜) 최신본을 다시 읽어 그 위에 얹고 재시도.
+    setShootSample(noteId, itemId) {
+        const id = String(noteId), n = this._shootNote(id); if (!n) return;
+        const next = nextSampleState((this._noteMeta(n).samples || {})[itemId] || '미확인');
+        const S = (this._shootSave ||= {});
+        const st = (S[id] ||= { base: { body: n.body, updated_at: n.updated_at }, pend: {}, seq: 0, run: null });
+        st.pend[itemId] = { state: next, seq: ++st.seq };
+        const G = (this._shootGen ||= {}); G[id] = (G[id] || 0) + 1;   //  이 메모의 실패 복구 조회가 이보다 늦게 오면 버린다(메모별)
+        this._shootShow(id, st);
+        if (!st.run) st.run = this._shootFlush(id, st).finally(() => { st.run = null; });
+        return st.run;
+    }
+    _shootNote(id) { return (this.noteList || []).find(x => String(x.id) === id); }
+    _shootShow(id, st) {
+        const n = this._shootNote(id); if (!n) return;
+        n.body = Object.entries(st.pend).reduce((b, [k, v]) => withSample(b, k, v.state), st.base.body);
+        n.updated_at = st.base.updated_at; this.requestRender();
+    }
+    //  실패 뒤 그 메모 하나만 DB 최신본으로 — 그 사이 누가(이 창) 또 눌렀으면 응답을 버린다(새 저장 줄이 확정본을 갖고 있음)
+    async _shootReload(id) {
+        const gen = (this._shootGen || {})[id];
+        const { data, error } = await this.supabase.from('notes').select('body,updated_at').eq('id', id).single();
+        //  버리는 건 이 메모에 새 클릭이 있을 때뿐 — 그 저장 줄이 DB 응답으로 확정본을 갖고, 또 실패하면 다시 여기로 온다
+        if (error || !data || gen !== (this._shootGen || {})[id] || this._shootSave?.[id]) return;
+        const n = this._shootNote(id); if (!n) return;
+        n.body = data.body; n.updated_at = data.updated_at; this.requestRender();
+    }
+    async _shootFlush(id, st) {
+        try {
+            let tries = 0;
+            while (Object.keys(st.pend).length) {
+                const snap = Object.entries(st.pend).map(([k, v]) => [k, { ...v }]);
+                const body = snap.reduce((b, [k, v]) => withSample(b, k, v.state), st.base.body);
+                let q = this.supabase.from('notes').update({ body }).eq('id', id);
+                if (st.base.updated_at) q = q.eq('updated_at', st.base.updated_at);
+                const { data, error } = await q.select('id,body,updated_at');
+                if (error) throw error;
+                if (data && data.length) {
+                    st.base = { body: data[0].body, updated_at: data[0].updated_at }; tries = 0;
+                    //  저장된 클릭만 지운다 — 그 사이 같은 샘플을 또 눌렀으면(번호가 커짐) 남겨서 다음 바퀴에 저장
+                    for (const [k, v] of snap) if (st.pend[k] && st.pend[k].seq === v.seq) delete st.pend[k];
+                    this._shootShow(id, st); continue;
+                }
+                if (++tries > 4) throw new Error('다른 사람이 계속 고치는 중 — 잠시 뒤 다시 눌러 주세요');
+                //  누가 먼저 고쳤다 — 최신본을 확정본으로 삼고 남은 클릭을 다시 얹는다
+                const { data: cur, error: e2 } = await this.supabase.from('notes').select('body,updated_at').eq('id', id).single();
+                if (e2) throw e2;
+                st.base = { body: cur.body, updated_at: cur.updated_at }; this._shootShow(id, st);
+            }
+        } catch (e) {
+            //  실패 — 이 메모의 남은 클릭은 버리고 마지막 확정본으로 되돌린 뒤 DB 최신본으로 갈아끼운다(되살아나지 않게)
+            st.pend = {}; st.failed = true; this._shootShow(id, st);
+            this.showToast('샘플 상태 저장 실패: ' + (e.message || e));
+        } finally {
+            if (this._shootSave && this._shootSave[id] === st && !Object.keys(st.pend).length) delete this._shootSave[id];
+            if (st.failed) this._shootReload(id);
+        }
+    }
+    //  홈 맨 위 띠 — D-3 이내 샘플 미도착(③)만. 누르면 할 일 화면의 점검표로.
+    _shootWarnBar(sp) {
+        const w = sp.upcoming.filter(s => s.warn);
+        if (!w.length) return '';
+        const t = w.map(s => `${this._vesc(s.title)} D-${s.d}${s.unlinked ? ' (제품 미연결)' : ` · 미도착 ${s.notReady}`}`).join(' / ');
+        return `<div class="shoot-warn" onclick="app.sideOpen('home','todos')" style="cursor:pointer;margin:0 0 .8rem;padding:.65rem .9rem;border-radius:12px;background:#ef444418;border:1px solid #ef444455;color:#ef4444;font-size:.85rem;font-weight:700;display:flex;gap:8px;align-items:center">
+            <i class="ph ph-warning"></i><span>촬영 연기 판단 필요 — ${t}</span><span style="margin-left:auto;font-weight:600">점검표 →</span></div>`;
+    }
+    _shootCardHTML(sp) {
+        const esc = v => this._vesc(v);
+        const COL = { '도착': '#30d158', '수선 중': '#ff9f0a', '미도착': '#ef4444', '미확인': '#8e8e93' };
+        const shoots = sp.upcoming.map(s => {
+            const head = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <b style="font-size:.88rem">${esc(s.title)}</b>
+                <span style="font-size:.74rem;color:var(--text-muted)">${esc(s.due)} · ${s.d === 0 ? '오늘' : 'D-' + s.d}</span>
+                ${s.warn ? `<span style="margin-left:auto;font-size:.72rem;font-weight:800;color:#ef4444">연기 판단 필요</span>`
+                         : (s.rows.length && !s.notReady ? `<span style="margin-left:auto;font-size:.72rem;font-weight:700;color:#30d158">샘플 준비 끝</span>` : '')}
+            </div>`;
+            if (s.unlinked || !s.rows.length) {
+                const why = s.unlinked ? '시즌이 연결 안 된 촬영 — 어떤 샘플이 필요한지 알 수 없습니다' : '이 시즌에 진행 중인 제품이 없습니다';
+                return `<div class="shoot-one" style="padding:.6rem 0;border-top:1px solid var(--card-border)">${head}<div style="font-size:.78rem;color:var(--text-muted);margin-top:4px">${why}</div></div>`;
+            }
+            const can = s.src === 'note';
+            const rows = s.rows.map(r => `<button class="shoot-smp" ${can ? `onclick="app.setShootSample('${s.id}','${r.id}')"` : 'disabled'} title="${can ? '눌러서 도착 → 수선 중 → 미도착' : '할 일로 적힌 촬영은 상태를 못 남깁니다'}"
+                style="display:flex;justify-content:space-between;gap:8px;width:100%;padding:5px 2px;border:0;background:none;color:var(--text-main);font-size:.82rem;cursor:${can ? 'pointer' : 'default'};text-align:left">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)} <span style="color:var(--text-muted);font-size:.72rem">${esc(r.status)}</span></span>
+                <span style="font-weight:700;color:${COL[r.state]};white-space:nowrap">${r.state}</span></button>`).join('');
+            return `<div class="shoot-one" style="padding:.6rem 0;border-top:1px solid var(--card-border)">${head}<div style="margin-top:4px">${rows}</div></div>`;
+        }).join('');
+        const miss = sp.missing.map(m => `<div class="shoot-miss" style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:.82rem;border-top:1px solid var(--card-border)">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)} <span style="color:var(--text-muted);font-size:.72rem">진행 ${m.items}개</span></span>
+                <span style="margin-left:auto;color:#f59e0b;font-weight:700;white-space:nowrap">${[m.noShoot ? '촬영일' : '', m.noOpen ? '오픈일' : ''].filter(Boolean).join('·')} 없음</span>
+                <button class="mbtn" onclick="app.askSeasonSteps('${m.id}')" style="white-space:nowrap">날짜 넣기</button></div>`).join('');
+        const orphan = sp.orphanItems ? `<div style="font-size:.78rem;color:var(--text-muted);padding-top:6px">시즌에 안 묶인 진행 중 제품 <b style="color:#f59e0b">${sp.orphanItems}개</b> — 촬영 점검에서 빠집니다 <span style="color:var(--primary);cursor:pointer" onclick="app.switchView('items')">제품리스트 →</span></div>` : '';
+        return `<div class="shoot-card">
+            <div style="font-size:.76rem;color:var(--text-muted);margin-bottom:2px">7일 안 촬영 · 샘플을 눌러 상태를 바꾸세요</div>
+            ${shoots || '<div style="font-size:.82rem;color:var(--text-muted);padding:.5rem 0">7일 안에 잡힌 촬영이 없습니다</div>'}
+            ${miss ? `<div style="font-size:.8rem;font-weight:800;margin:.9rem 0 .2rem">촬영일·오픈일 등록 누락</div>${miss}` : ''}
+            ${orphan}
+        </div>`;
+    }
 
     // ── 시즌 단계 모듈 ────────────────────────────────────────
     //  시즌을 만들면 샘플 → 제작 → 촬영 → 마케팅 → 오픈 → 출고 → 행사 가

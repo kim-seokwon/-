@@ -1,0 +1,37 @@
+name: 촬영 점검 알림
+
+# 촬영 D-7/D-3/D-1 샘플 점검 · D-3 이내 미도착 연기 판단 · (월) 촬영일·오픈일 누락을 텔레그램으로. DB 는 읽기만.
+#  규칙: shootCheck.js(화면 홈 '촬영 점검'과 같은 판정) · 스크립트: channel-bots/telegram/shoot-alert.mjs
+#  보내기 스위치는 다른 알림과 같은 TELEGRAM_READY · 조직은 AD_ALERT_ORG_ID(같은 텔레그램 방).
+on:
+  schedule:
+    - cron: '10 0 * * *'   # 09:10 KST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '보내지 않고 글만 찍기'
+        type: boolean
+        default: true
+
+concurrency:
+  group: shoot-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    if: ${{ vars.TELEGRAM_READY == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 알림
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ORG_ID: ${{ vars.AD_ALERT_ORG_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node channel-bots/telegram/shoot-alert.mjs ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && '--send' || '' }}
