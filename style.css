@@ -7017,3 +7017,17 @@ details.sns-fresh-bar.compact[open] summary small{display:none}
 details.sns-fresh-bar.compact p{font-size:11.5px;margin:6px 0 0}
 .comp-all-row b{display:flex;gap:6px;align-items:center}
 .sns-news-post .comp-acc{display:block;font-style:normal;font-size:11px;font-weight:700;color:#2563eb;margin-bottom:2px}
+
+/* ── 창체계(12-04) 한 화면 모드 — 창 하나가 위 막대 아래·왼쪽 메뉴 오른쪽을 꽉 채운다. 독 없음, 도구는 위 막대 단추 */
+.mac-desktop.one-screen .macwin.one{left:var(--mac-side-w);top:28px;right:0;bottom:0;width:auto;height:auto;min-width:0;min-height:0;
+  border-radius:0!important;border:0;border-left:1px solid rgba(127,127,127,.18);box-shadow:none}
+.mac-desktop.one-screen.side-collapsed .macwin.one{left:var(--mac-side-w)}
+.mac-desktop.one-screen .one-bar{height:34px;cursor:default;justify-content:flex-start;padding:0 16px}
+.mac-desktop.one-screen .one-bar b{flex:0 1 auto;text-align:left;font-size:.82rem}
+.mac-desktop.one-screen .mac-deskboard{padding-bottom:32px}
+.mac-tool{border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;width:26px;height:22px;display:inline-grid;place-items:center;border-radius:5px;padding:0}
+.mac-tool:hover{background:rgba(127,127,127,.22)}
+@media (max-width:768px){
+  .mac-desktop.one-screen .macwin.one{left:0;border-left:0}
+  .mac-desktop.one-screen .one-bar{display:none}
+}

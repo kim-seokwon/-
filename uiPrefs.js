@@ -7,18 +7,20 @@ export const UI_OPTIONS = {
     density: [['tight', '좁게'], ['normal', '보통'], ['loose', '넓게']],
     detail: [['narrow', '좁게', 260], ['normal', '보통', 300], ['wide', '넓게', 400]],
     max: [['on', '전체 화면으로'], ['off', '창 크기로']],
+    //  창 방식(12-04 창체계) — 한 화면: 메뉴를 누르면 본문이 바뀐다(기본) · 창 여러 개: 예전처럼 창을 띄워 나란히
+    win: [['one', '한 화면'], ['multi', '창 여러 개']],
 };
 //  시작 페이지 후보 — 메뉴 권한이 없는 화면은 고를 때·열 때 둘 다 뺀다
 export const START_VIEWS = [['', '없음(바탕화면)'], ['reminders', '할 일'], ['orders', '주문·배송'], ['items', '상품 관리'],
     ['sales', '매출 분석'], ['sns', '마케팅'], ['calendar', '통합 캘린더']];
 
-export const UI_DEFAULT = { font: 'm', density: 'normal', detail: 'normal', max: 'off', start: '' };
+export const UI_DEFAULT = { font: 'm', density: 'normal', detail: 'normal', max: 'off', win: 'one', start: '' };
 
 const pick = (k, v) => (UI_OPTIONS[k] || []).some(o => o[0] === v) ? v : UI_DEFAULT[k];
 export function normalizeUiPrefs(raw) {
     const o = raw && typeof raw === 'object' ? raw : {};
     return {
-        font: pick('font', o.font), density: pick('density', o.density), detail: pick('detail', o.detail), max: pick('max', o.max),
+        font: pick('font', o.font), density: pick('density', o.density), detail: pick('detail', o.detail), max: pick('max', o.max), win: pick('win', o.win),
         start: START_VIEWS.some(s => s[0] === o.start) ? o.start : '',
     };
 }

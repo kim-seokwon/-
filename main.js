@@ -1374,16 +1374,22 @@ class BhasApp {
     macShowDesktop() {
         this.track?.('home', 'open');
         (this.wins || []).forEach(w => { w.min = true; });
+        if (this._oneScreen?.()) this._pushHistory();
         this.requestRender();
     }
+    //  창체계(12-04) — 한 화면 모드: 창은 늘 하나, 메뉴를 누르면 그 창의 화면이 바뀐다. 설정 '창 여러 개'면 예전 방식.
+    _oneScreen() { return !!this.macMode && (this.uiPrefs?.win || 'one') !== 'multi'; }
+    _oneWin() { return (this.wins || []).find(w => !w.min) || null; }
 
     // ── 브라우저 뒤로가기 연동 ──
     // 원래 history 연동이 아예 없어서 트랙패드/뒤로가기 제스처가 앱 화면이 아니라 사이트를 떠났음.
     // 화면 전환마다 pushState 하고, popstate 에서 그 상태로 복원한다(렌더만, 다시 push 안 함).
     _historyState() {
+        const one = this._oneScreen?.();
         return {
             bhas: true,
-            view: this.currentView,
+            ...(one ? { one: true, snsMode: this.snsMode ?? null, homeMode: this.homeMode ?? null } : {}),
+            view: one ? (this._oneWin?.()?.view || 'home') : this.currentView,
             salesViewBrand: this.salesViewBrand ?? null,
             salesViewYear: this.salesViewYear ?? null,
             salesViewMonth: this.salesViewMonth ?? null,
@@ -1392,6 +1398,13 @@ class BhasApp {
     }
     _pushHistory() {
         if (this._restoringHistory) return;   // popstate 복원 중엔 새 항목을 쌓지 않음
+        //  한 화면: 한 번 누름에 화면 전환·하위 모드가 연달아 바뀌어도(사이드바 SNS 게시물 등) 끝 상태 하나만 남긴다
+        if (this._oneScreen?.() && !this._histFlush) {
+            if (this._histQueued) return;
+            this._histQueued = true;
+            queueMicrotask(() => { this._histQueued = false; if (this._restoringHistory) return; this._histFlush = true; try { this._pushHistory(); } finally { this._histFlush = false; } });
+            return;
+        }
         const st = this._historyState();
         const cur = history.state;
         // 같은 상태면 중복으로 쌓지 않음(같은 메뉴 연타 시 뒤로가기가 헛돌지 않게)
@@ -1412,6 +1425,10 @@ class BhasApp {
             const st = e.state;
             if (!st || !st.bhas) return;   // 우리 항목이 아니면 브라우저 기본 동작
             this._restoringHistory = true;
+            if (this._oneScreen?.()) {
+                try { this._oneRestore(st.floor ? { view: 'home' } : st); } finally { this._restoringHistory = false; }
+                return;
+            }
             if (st.floor) {
                 // 바닥까지 왔다 = 더 돌아갈 앱 화면이 없음 → 홈만 보여주고 머문다(여기서 한 번 더 누르면 이탈).
                 this.currentView = 'home';
@@ -3631,13 +3648,15 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         document.documentElement.style.setProperty('--pane-det', detailWidth(p.detail) + 'px');
     }
     setUiPref(k, v) {
+        const prevWin = this.uiPrefs?.win || 'one';
         this.uiPrefs = normalizeUiPrefs({ ...(this.uiPrefs || {}), [k]: v });
+        if (k === 'win') this._switchWinMode(prevWin, this.uiPrefs.win);
         try { localStorage.setItem(UI_PREF_KEY, JSON.stringify(this.uiPrefs)); } catch (_e) { this.showToast('이 브라우저는 설정을 저장하지 못합니다 — 이번 접속에만 적용됩니다'); }
         this._applyUiPrefs();
         if (k === 'max' && v === 'on') this.wins.forEach(w => { if (!w.min) { w.max = true; w.snap = null; } });
         this.requestRender();
     }
-    resetUiPrefs() { this.uiPrefs = normalizeUiPrefs(null); try { localStorage.removeItem(UI_PREF_KEY); } catch (_e) { /* 무시 */ } this._applyUiPrefs(); this.requestRender(); }
+    resetUiPrefs() { const prevWin = this.uiPrefs?.win || 'one'; this.uiPrefs = normalizeUiPrefs(null); this._switchWinMode(prevWin, this.uiPrefs.win); try { localStorage.removeItem(UI_PREF_KEY); } catch (_e) { /* 무시 */ } this._applyUiPrefs(); this.requestRender(); }
     _uiPrefCard(row, esc) {
         const p = this.uiPrefs || normalizeUiPrefs(null);
         const seg = (k, opts) => `<div class="uip-seg" role="group">${opts.map(([v, t]) => `<button class="uip-b${p[k] === v ? ' on' : ''}" aria-pressed="${p[k] === v}" onclick="app.setUiPref('${k}','${v}')">${esc(t)}</button>`).join('')}</div>`;
@@ -3646,7 +3665,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <div class="set-head">화면·사용 환경 <small class="uip-note">이 기기(브라우저)에 저장 · 바로 적용</small></div>
             ${row('글자 크기', '창 안의 글자·표·버튼을 같이 키웁니다', seg('font', UI_OPTIONS.font))}
             ${row('표 간격', '표 한 줄의 위아래 여백', seg('density', UI_OPTIONS.density))}
-            ${row('새 창 크기', '새로 여는 창을 전체 화면으로 열지', seg('max', UI_OPTIONS.max))}
+            ${row('창 방식', '한 화면: 메뉴를 누르면 본문이 바뀝니다 · 창 여러 개: 창을 띄워 나란히 봅니다', seg('win', UI_OPTIONS.win))}
+            ${p.win === 'multi' ? row('새 창 크기', '새로 여는 창을 전체 화면으로 열지', seg('max', UI_OPTIONS.max)) : ''}
             ${row('상세 패널', '3단 화면 오른쪽 상세 칸의 폭(넓은 화면에서)', seg('detail', UI_OPTIONS.detail))}
             ${row('시작 페이지', '로그인하면 바로 열 화면', `<select class="uip-sel" onchange="app.setUiPref('start', this.value)">${starts.map(([v, t]) => `<option value="${v}"${p.start === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`)}
             ${row('기본값으로', '', `<button class="set-btn" onclick="app.resetUiPrefs()">되돌리기</button>`)}
@@ -4545,6 +4565,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             if (this.tblFilt?.sns_ads) delete this.tblFilt.sns_ads.brand;
         }
         this.snsPick = null; this.snsNewsPick = null; this.snsNewsAccount = null; this.snsMobileDetail = false;
+        if (this._oneScreen?.()) this._pushHistory?.();   // 한 화면: SNS 안 메뉴 이동도 뒤로가기에
         if (['posts','industry','news'].includes(this.snsMode) && !this._newsLoaded && !this._newsLoading) this.loadNews();
         if (this.snsMode === 'industry' && !this._igLoaded && !this._igLoading) this.loadIG();
         if (this.snsMode === 'ads' && ['performance','fatigue'].includes(this.snsAdsTab) && !this._adInsightLoaded && !this._adInsightLoading) this.loadAdInsight();
@@ -6062,6 +6083,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (w.view === view) return false;
         w.view = view;
         this.track?.(view, 'open');
+        if (this._oneScreen?.()) this._pushHistory();
         return true;
     }
     renderSubView(products) {
@@ -10405,6 +10427,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         // 옛 메뉴·알림·독의 news도 별도 창을 만들지 않고 SNS>뉴스로 연다.
         if (view === 'news') { this.snsMode = 'news'; view = 'sns'; }
         this.wins = this.wins || [];
+        if (this._oneScreen?.()) { this._oneOpen(view); return; }
         const found = this._winOf(view);
         if (found) {
             const wasMin = found.min;
@@ -10431,6 +10454,53 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             w, h, min: false, max: fixed, snap: null, z: this._nextZ(),
         });
         this.requestRender();
+    }
+    //  한 화면: 창 하나를 재사용 — 화면만 바꾸고 늘 꽉 채운다. 같은 화면 다시 누름 = 그대로(내려가 있었으면 다시 보임)
+    _oneOpen(view) {
+        let w = this.wins[0];
+        if (this.wins.length > 1) this.wins = [w];   // 혹시 남은 창은 정리(모드 전환·미리보기 주입)
+        const fresh = !w, wasMin = !!w?.min;
+        if (fresh) { w = { id: 'w' + Date.now(), view, x: 0, y: 0, w: 0, h: 0, min: false, max: true, snap: null, z: this._nextZ() }; this.wins = [w]; }
+        w.min = false; w.max = true; w.snap = null;
+        //  화면이 바뀌면 _winView 가 open·뒤로가기를 남긴다. 새 창·내려둔 창을 다시 띄운 것도 '열기'
+        if (!this._winView(w, view) && (fresh || wasMin)) this.track?.(view, 'open');
+        this._pushHistory?.();   // 같은 창 안 하위 모드(SNS 뉴스 등)만 바뀐 것도 남긴다 — 같은 상태면 _pushHistory 가 안 쌓음
+        this.salesMobileDetail = false; this.productionMobileDetail = false;
+        this.requestRender();
+        try { document.querySelector('.macwin .macwin-body')?.scrollTo?.(0, 0); } catch (_e) { /* 무시 */ }
+    }
+    //  뒤로/앞으로 — 쌓아 둔 화면·하위 모드로 되돌린다(기록은 다시 쌓지 않는다)
+    _oneRestore(st) {
+        if ('snsMode' in st) this.snsMode = st.snsMode;   // null(처음 SNS = 대시보드)도 그대로 되돌린다
+        if ('homeMode' in st) this.homeMode = st.homeMode;
+        if ('salesViewBrand' in st) { this.salesViewBrand = st.salesViewBrand ?? 'ALL'; this.salesViewYear = st.salesViewYear ?? undefined; this.salesViewMonth = st.salesViewMonth ?? undefined; }
+        if ('activeProjectId' in st) this.activeProjectId = st.activeProjectId ?? null;
+        const view = st.view || 'home';
+        let w = this.wins[0];
+        if (view === 'home' || !this._viewAllowed(view)) { if (w) w.min = true; }
+        else if (!w) { this.wins = [{ id: 'w' + Date.now(), view, x: 0, y: 0, w: 0, h: 0, min: false, max: true, snap: null, z: this._nextZ() }]; }
+        else { w.min = false; w.max = true; w.snap = null; this._winView(w, view); }   // 복원 중이라 기록은 다시 안 쌓인다
+        this.requestRender();
+    }
+    //  모드 왕복 — 한 화면으로 갈 때 창 배치를 들고 있다가, 창 여러 개로 돌아오면 그대로 되살린다(이번 접속 동안)
+    _switchWinMode(prev, next) {
+        if (prev === next) return;
+        if (next === 'one') {
+            this._multiWins = (this.wins || []).map(w => ({ ...w }));
+            const front = (this.wins || []).filter(w => !w.min).sort((a, b) => (b.z || 0) - (a.z || 0))[0];
+            this.wins = front ? [{ ...front, max: true, snap: null }] : [];
+        } else {
+            const cur = this._oneWin?.();
+            const keep = this._multiWins;
+            this._multiWins = null;
+            if (keep && keep.length) {
+                this.wins = keep;
+                if (cur) this.macOpen(cur.view);   // 한 화면에서 보던 화면을 맨 앞으로(있으면 그 창, 없으면 새 창)
+            } else if (cur) {
+                cur.max = true;
+            }
+        }
+        this.track?.(next === 'one' ? 'pref_win_one' : 'pref_win_multi', 'open');
     }
     // 독의 도구 — 계산기는 켜고 끄기, 스티커는 한 장 더 붙이기
     macTool(id) {
@@ -10567,12 +10637,19 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const esc = s => this._vesc(s);
         this.wins = this.wins || []; this._macZ = this._macZ || 10;
         const prevView = this.currentView;
-        const winsHtml = this.wins.filter(w => !w.min).map(w => {
+        const one = this._oneScreen?.();
+        //  한 화면: 맨 앞 창 하나만 — 테두리·빨노초·반쪽·크기 손잡이 없이 위 막대 아래를 꽉 채운다. z 는 고정(도구가 늘 위)
+        const shown = one ? this.wins.filter(w => !w.min).sort((a, b) => (b.z || 0) - (a.z || 0)).slice(0, 1) : this.wins.filter(w => !w.min);
+        const winsHtml = shown.map(w => {
             this.currentView = w.view;
             this._renderingWin = w.id;
             let body = '';
             try { body = this.renderSubView(products) || ''; }
             catch (e) { body = `<div style="padding:2rem;color:#ef4444">화면을 그리지 못했습니다: ${esc(String(e && e.message || e))}</div>`; }
+            if (one) return `<section class="macwin lg one" id="${w.id}" style="z-index:5">
+                <header class="macwin-bar one-bar"><b>${esc(this._macWinTitle(w.view))}</b></header>
+                <div class="macwin-body">${body}</div>
+            </section>`;
             return `<section class="macwin lg" id="${w.id}" style="${this._macWinStyle(w)};z-index:${w.z}" onmousedown="app.macFocus('${w.id}')">
                 <header class="macwin-bar" onmousedown="app.macDragStart(event,'${w.id}')"
                         ondblclick="app.macZoom('${w.id}',event)" onwheel="app.macWheel(event,'${w.id}')">
@@ -10596,7 +10673,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.currentView = prevView;
         // 바탕화면 = 홈 대시보드. 여기 블록을 누르면 switchView 를 타고 창이 열린다.
         let deskboard = '';
-        try { deskboard = (this._devPreviewContacts || this._devPreviewCRM || this._devPreviewReminders || this._devPreviewSales3 || this._devPreviewProduction3 || this._devPreviewDocuments3) ? '' : (this.renderHome(products) || ''); }
+        try { deskboard = (one && shown.length) ? '' : (this._devPreviewContacts || this._devPreviewCRM || this._devPreviewReminders || this._devPreviewSales3 || this._devPreviewProduction3 || this._devPreviewDocuments3) ? '' : (this.renderHome(products) || ''); }
         catch (e) { deskboard = `<div style="padding:2rem;color:#ef4444">바탕화면을 그리지 못했습니다: ${esc(String(e && e.message || e))}</div>`; }
         const dock = this.MAC_DOCK.filter(d => !d.tool && (d.launcher || this._viewAllowed(d.id))).map(d => {
             const open = d.launcher ? false : (d.desktop ? !this.wins.some(w => !w.min) : this._winOf(d.id));
@@ -10614,13 +10691,16 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const mins = this.wins.filter(w => w.min).map(w =>
             `<button class="mdi min" onclick="app.macOpen('${w.view}')" title="${esc(this._macTitle(w.view))}">
                 ${this._dockFace(this.MAC_DOCK.find(d => d.id === w.view))}<em>${esc(this._macTitle(w.view))}</em></button>`).join('');
-        return `<div class="mac-desktop${this.sideCollapsed ? ' side-collapsed' : ''}${this.sideDrawer ? ' side-drawer-open' : ''}" data-wall="${esc(this.wallpaper)}">
+        //  한 화면: 독 없음 — 도구(계산기·스티커)는 위 막대 단추로
+        const oneTools = one ? this.MAC_DOCK.filter(d => d.tool).map(d => `<button class="mac-tool" onclick="app.macTool('${d.id}')" title="${esc(d.label)}"><i class="ph ${d.id === 'calc' ? 'ph-calculator' : 'ph-note'}"></i></button>`).join('') : '';
+        return `<div class="mac-desktop${one ? ' one-screen' : ''}${this.sideCollapsed ? ' side-collapsed' : ''}${this.sideDrawer ? ' side-drawer-open' : ''}" data-wall="${esc(this.wallpaper)}">
             <div class="mac-menubar">
                 <button class="mac-side-mobile-toggle" onclick="app.toggleMacSideDrawer()" title="전체 메뉴" aria-label="전체 메뉴"><i class="ph ph-list"></i></button>
                 <b>2179</b>
                 <span>${esc(this.currentUser?.name || '')}</span>
                 <span class="mac-mb-right">
                     <button class="mac-find" onclick="app.openFind()" title="모두 찾기 (⌘K)"><i class="ph ph-magnifying-glass"></i></button>
+                    ${oneTools}
                     <span class="mac-ver" title="지금 쓰는 버전">${esc(this._buildTag())}</span>
                     ${helpFabHTML(this._help ? this._help.unread : 0)}
                     ${(() => { const n = this.unreadCount(); return `<button class="mac-bell${n ? ' has' : ''}"
@@ -10640,7 +10720,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${deskboard}
             </div>
             ${winsHtml}
-            <nav class="mac-dock lg">${dock}<span class="mdsep"></span>${tools}${mins ? '<span class="mdsep"></span>' + mins : ''}</nav>
+            ${one ? '' : `<nav class="mac-dock lg">${dock}<span class="mdsep"></span>${tools}${mins ? '<span class="mdsep"></span>' + mins : ''}</nav>`}
         </div>`;
     }
     // 맥 모드 전용 — 바탕화면(홈)과 열려 있는 창마다 ensureViewData 를 한 번씩 돌린다.
@@ -10649,7 +10729,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     //   창으로 연 화면의 단추·입력이 전부 먹통이었다 — 창마다 한 번씩 연결해준다.
     _macBind() {
         const prev = this.currentView;
-        const views = [...new Set(['home', ...(this.wins || []).filter(w => !w.min).map(w => w.view)])];
+        const oneUp = this._oneScreen?.() && this._oneWin?.();
+        const views = [...new Set([...(oneUp ? [] : ['home']), ...(this.wins || []).filter(w => !w.min).map(w => w.view)])];
         const per = {
             orders: 'bindOrdersEvents', inventory: 'bindInventoryEvents', pages: 'bindPagesEvents',
             kanban: 'bindKanbanEvents', table: 'bindTableEvents', calendar: 'bindCalendarEvents',
@@ -10670,7 +10751,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     _macEnsureData() {
         const prev = this.currentView;
-        const views = [...new Set([...((this._devPreviewContacts || this._devPreviewCRM || this._devPreviewReminders || this._devPreviewSales3 || this._devPreviewProduction3 || this._devPreviewDocuments3) ? [] : ['home']), ...(this.wins || []).filter(w => !w.min).map(w => w.view)])];
+        const oneUp = this._oneScreen?.() && this._oneWin?.();
+        const views = [...new Set([...((oneUp || this._devPreviewContacts || this._devPreviewCRM || this._devPreviewReminders || this._devPreviewSales3 || this._devPreviewProduction3 || this._devPreviewDocuments3) ? [] : ['home']), ...(this.wins || []).filter(w => !w.min).map(w => w.view)])];
         views.forEach(v => { this.currentView = v; try { this.ensureViewData(); } catch (_e) {} });
         this.currentView = prev;
     }

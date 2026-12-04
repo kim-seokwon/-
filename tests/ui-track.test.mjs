@@ -128,7 +128,8 @@ test('main.js 부착: 업무 흐름(주문·CS·재고·할 일·캘린더)까�
     assert.match(m, /txt\.textContent = usageNotice\(until\)/, '안내는 textContent 로(HTML 아님)');
     const calls = [...m.matchAll(/this\.track\?\.\(([^;]*?)\);/g)].map(x => x[1]);   // ?. — 다른 테스트처럼 메서드만 떼어 돌려도 안 깨지게
     //  view, 'open' 은 둘 — 새 창(macOpen) · 창 안 화면 바꾸기(_winView: 판매·생산 탭 · 주문→CS · 시즌→제품)
-    const need = ["view, 'open'", "view, 'open'", "found.view, 'open'", "viewId, 'open'", "'home', 'open'", "cw.view, 'close'", "this.currentView || 'home', 'refresh'",
+    //  창체계(12-04): 한 화면 _oneOpen(새 창·내린 창 다시 띄움) 하나 + 창 방식 설정 변경 하나
+    const need = ["view, 'open'", "view, 'open'", "view, 'open'", "next === 'one' ? 'pref_win_one' : 'pref_win_multi', 'open'", "found.view, 'open'", "viewId, 'open'", "'home', 'open'", "cw.view, 'close'", "this.currentView || 'home', 'refresh'",
         "'news', auto ? 'paper_auto' : 'paper'", "'news', 'brand_open'", "'news', PAPER_CLOSE_ACTION[how]", "'news', paperSeenAction(P.seen || 1, P.n)",
         "'cs', 'open'", "'items', 'item_select'", "'items', dbl ? 'item_open_dbl' : 'item_open'", "'items', 'item_memo'", "'items', 'item_note'",
         "'orders', ORDER_FILTER_ACTION[t.dataset.f]", "'orders', 'order_sync'", "'orders', 'invoice_export'", "'orders', 'ship_issue'", "'orders', 'invoice_upload'",
