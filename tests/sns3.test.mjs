@@ -201,7 +201,7 @@ test('SNS 재구성 반려2: 브랜드 색 단일화·상시 필터·모바일 �
 });
 
 test('게시물기록은 같은 자료 기준의 필터 표와 첫 행 상세를 쓴다', () => {
-    assert.match(main, /const sidePostRows = \(this\.newsItems \|\| \[\]\)\.filter/);
+    assert.match(main, /const sidePostRows = this\._snsPostRows\(sidePostKind\);/);   // own·review 는 loadSnsPosts 가 따로 받는다(loadNews 는 안 받음)
     assert.match(main, /this\._applyTbl\('sns_posts', rawPosts, postVal, rawPosts\)/);
     assert.match(main, /this\._thead\('sns_posts', \[\['thumb','썸네일'/);
     assert.match(main, /visiblePosts\.find[\s\S]*?visiblePosts\[0\] \|\| null/);

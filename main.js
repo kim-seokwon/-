@@ -1,4 +1,6 @@
 import { mockData, STAGES } from './mockData.js';
+import { remFilter } from './remSearch.js';
+import { orderRangeOf, orderRangeBounds } from './orderRange.js';
 import { couponMethods, couponPreviewSupabase } from './couponView.js';
 import { makeTracker, trackAllowed, usageNotice, ORDER_FILTER_ACTION, INV_TAB_ACTION, PAPER_CLOSE_ACTION, paperSeenAction } from './uiTrack.js';
 import { TIPS, MANUAL, searchManual } from './helpDict.js';
@@ -22,6 +24,7 @@ import {
     compSyncHealth, compFreshness, compBand, compBandOrder,
     compEmpty, compEmptyHtml,
 } from './competitorBoard.js';
+import { ownPostEmpty, lastCollected } from './ownPostEmpty.js';
 import { leadStory, openCalendar, topWorked, brandMoves, weekSummary } from './paperEdition.js';
 import { cardDeck } from './paperCards.js';
 import { installColResize } from './colResize.js';
@@ -3402,6 +3405,7 @@ class BhasApp {
 
         return `
         <div class="fade-in home-view" data-home-mode="${homeMode}" style="padding:1.3rem 1.5rem;max-width:1240px;margin:0 auto">
+            ${this._syncWarnBar('home')}
             <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:0.6rem">
                 <h1 style="margin:0;font-size:1.35rem">👋 ${this._vesc(name)}님</h1>
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -4166,15 +4170,25 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.tblSort[view] = cur.k === k ? (cur.dir > 0 ? { k, dir: -1 } : { k: '', dir: 1 }) : { k, dir: 1 };
         this.requestRender();
     }
+    //  주문표는 날짜 기간을 서버에서 거른다 — 거르개가 바뀌면 첫 쪽부터 다시 받는다
+    _ordersRangeChanged(view, before) {
+        if (view !== 'orders') return false;
+        if (String(before || '') === String((this._orderRange() || []).join('~'))) return false;
+        if (this.opage) this.opage.page = 0;
+        this.loadOrderPage(true); return true;
+    }
     clearTblFilters(view) {
+        const before = view === 'orders' ? (this._orderRange() || []).join('~') : '';
         this.tblFilt = this.tblFilt || {}; this.tblFilt[view] = {};
         document.getElementById('colf')?.remove();
         this._syncTblFilters(view);
-        this.requestRender();
+        if (!this._ordersRangeChanged(view, before)) this.requestRender();
     }
     clearTblFilter(view, k) {
+        const before = view === 'orders' ? (this._orderRange() || []).join('~') : '';
         this.tblFilt = this.tblFilt || {}; this.tblFilt[view] = this.tblFilt[view] || {};
-        delete this.tblFilt[view][k]; this._syncTblFilters(view); this.requestRender();
+        delete this.tblFilt[view][k]; this._syncTblFilters(view);
+        if (!this._ordersRangeChanged(view, before)) this.requestRender();
     }
     //  머리글 한 줄 — cols: [[키, 이름, 칸모양, 값필터 여부]]. 판매 주문표도 같은 부품을 쓴다.
     _thead(view, cols) {
@@ -4221,13 +4235,15 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const vals = [...counts.keys()].sort((a, b) => String(a).localeCompare(String(b), 'ko', { numeric: true }));
         const cur = (this.tblFilt || {})[view]?.[k];
         const filled = vals.filter(v => v);
-        if (filled.length >= 3 && filled.filter(v => /^\d{4}-\d{2}-\d{2}/.test(v)).length >= filled.length * 0.8) return this._openDateFilter(ev, view, k, label, base, val, cur);
+        if ((view === 'orders' && k === 'order_date') || filled.length >= 3 && filled.filter(v => /^\d{4}-\d{2}-\d{2}/.test(v)).length >= filled.length * 0.8) return this._openDateFilter(ev, view, k, label, base, val, cur);
         const sel = new Set(cur || vals);
         const el = document.createElement('div');
         el.id = 'colf'; el.className = 'colf';
         el.innerHTML = `<div class="colf-h">${esc(label)} 거르기
                 <button onclick="app.clearTblFilters('${view}')">모두</button></div>
-            <div class="colf-b">${vals.map(v => `<label class="pa-m colf-m">
+            ${vals.length > 8 ? `<div class="colf-s"><input type="search" id="colf-q" placeholder="${esc(label)} 찾기 (${vals.length}개)" autocomplete="off">
+                <div class="colf-sa"><button id="colf-all">보이는 것 모두 선택</button><button id="colf-none">보이는 것 모두 해제</button><span id="colf-n"></span></div></div>` : ''}
+            <div class="colf-b">${vals.map(v => `<label class="pa-m colf-m" data-v="${esc(String(v).toLowerCase())}">
                 <input type="checkbox" value="${esc(v)}" ${sel.has(v) ? 'checked' : ''}>
                 <span>${esc(v) || '<em>(빈칸)</em>'}<em>${counts.get(v)}</em></span></label>`).join('')}</div>
             <div class="colf-a"><button class="mbtn" id="colf-x">취소</button>
@@ -4239,6 +4255,17 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             el.style.left = Math.max(10, Math.min(r.left, innerWidth - el.offsetWidth - 10)) + 'px';
             el.style.top = Math.max(10, Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 10)) + 'px'; }
         el.querySelector('#colf-x').onclick = () => el.remove();
+        //  값이 많은 칸(예: 지출 사용처 144개) — 찾기 + 보이는 것만 모두 선택/해제
+        const cq = el.querySelector('#colf-q');
+        if (cq) {
+            const rows = [...el.querySelectorAll('.colf-m')], note = el.querySelector('#colf-n');
+            const vis = () => rows.filter(r => r.style.display !== 'none');
+            const upd = () => { const n = vis().length; note.textContent = n === rows.length ? '' : `${n}개 보임`; };
+            cq.oninput = () => { const w = cq.value.normalize('NFC').trim().toLowerCase(); rows.forEach(r => { r.style.display = !w || r.dataset.v.normalize('NFC').includes(w) ? '' : 'none'; }); upd(); };
+            el.querySelector('#colf-all').onclick = () => vis().forEach(r => { r.querySelector('input').checked = true; });
+            el.querySelector('#colf-none').onclick = () => vis().forEach(r => { r.querySelector('input').checked = false; });
+            setTimeout(() => cq.focus(), 0);
+        }
         el.querySelector('#colf-ok').onclick = () => {
             const picked = [...el.querySelectorAll('input:checked')].map(i => i.value);
             this.tblFilt = this.tblFilt || {}; this.tblFilt[view] = this.tblFilt[view] || {};
@@ -4270,9 +4297,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (th) { const r = th.getBoundingClientRect();
             el.style.left = Math.max(10, Math.min(r.left, innerWidth - el.offsetWidth - 10)) + 'px';
             el.style.top = Math.max(10, Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 10)) + 'px'; }
-        const set = (v) => { this.tblFilt = this.tblFilt || {}; this.tblFilt[view] = this.tblFilt[view] || {};
+        const set = (v) => { const before = view === 'orders' ? (this._orderRange() || []).join('~') : '';
+            this.tblFilt = this.tblFilt || {}; this.tblFilt[view] = this.tblFilt[view] || {};
             if (v) this.tblFilt[view][k] = v; else delete this.tblFilt[view][k];
-            el.remove(); this._syncTblFilters(view); clearTimeout(this._renderTimeout); this.render(); };
+            el.remove(); this._syncTblFilters(view); clearTimeout(this._renderTimeout); this.render(); this._ordersRangeChanged(view, before); };
         el.querySelectorAll('.colf-p').forEach(b => { b.onclick = () => set(['@range', b.dataset.a, b.dataset.b, b.dataset.n]); });
         el.querySelector('[data-clear]').onclick = () => set(null);
         el.querySelector('#colf-x').onclick = () => el.remove();
@@ -4587,6 +4615,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.snsPick = null; this.snsNewsPick = null; this.snsNewsAccount = null; this.snsMobileDetail = false;
         if (this._oneScreen?.()) this._pushHistory?.();   // 한 화면: SNS 안 메뉴 이동도 뒤로가기에
         if (['posts','industry','news'].includes(this.snsMode) && !this._newsLoaded && !this._newsLoading) this.loadNews();
+        if (this.snsMode === 'posts') this.loadSnsPosts();
         if (this.snsMode === 'industry' && !this._igLoaded && !this._igLoading) this.loadIG();
         if (this.snsMode === 'ads' && ['performance','fatigue'].includes(this.snsAdsTab) && !this._adInsightLoaded && !this._adInsightLoading) this.loadAdInsight();
         this.requestRender();
@@ -5588,12 +5617,13 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const detail = this._detailPane(view);
         const picked = ({ orders: this.orderSel, cs: this.csSel, inventory: this.invSel })[view];
         const emptyDetail = ['orders', 'cs', 'inventory'].includes(view) && !picked;
-        return `<div class="appwrap${side ? '' : ' no-appside'}${detail ? ' three' : ''}${sales3 ? ' sales3' : ''}${production3 ? ' production3' : ''}${settings3 ? ' settings3' : ''}${emptyDetail ? ' empty-detail' : ''}${sales3 && this.salesMobileDetail || production3 && this.productionMobileDetail ? ' detail' : ''}">${side}<div class="appmain">${this._syncWarnBar()}${inner}</div>${detail || ''}</div>`;
+        return `<div class="appwrap${side ? '' : ' no-appside'}${detail ? ' three' : ''}${sales3 ? ' sales3' : ''}${production3 ? ' production3' : ''}${settings3 ? ' settings3' : ''}${emptyDetail ? ' empty-detail' : ''}${sales3 && this.salesMobileDetail || production3 && this.productionMobileDetail ? ' detail' : ''}">${side}<div class="appmain">${this._syncWarnBar(view)}${inner}</div>${detail || ''}</div>`;
     }
     //  C4. 수집이 끊겨도 아무도 모르던 걸 맨 위에 띄운다.
     //  키디키디는 2026-03-10 이후 주문이 안 들어오는데 화면 어디에도 표시가 없었다.
     //  사용자가 닫으면 그 날 하루는 다시 안 띄운다(매번 가리면 일을 못 한다).
-    _syncWarnBar() {
+    //  큰 띠는 주문·홈·연동(주문 수집을 직접 보거나 가장 많이 보는 화면)에서만. 그 밖의 화면(지출·재고·CS…)은 한 줄 작은 표시 — 일을 가리지 않게.
+    _syncWarnBar(view) {
         const rows = (this.chanHealth || []).filter(r => r.status !== 'ok');
         if (!rows.length) return '';
         let hidden = this._syncWarnHidden;
@@ -5606,6 +5636,14 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const txt = rows.map(r => `${r.brand || ''} ${CH[String(r.channel || '').toLowerCase()] || r.mall_key}`.trim()
             + ` <b>${r.status === 'down' ? '끊김' : '지연'}</b>(${ago(r.mins_since_sync)})`).join(' · ');
         const worst = rows.some(r => r.status === 'down') ? '#ef4444' : '#f59e0b';
+        if (!['home', 'orders', 'integrations'].includes(view)) {
+            const down = rows.filter(r => r.status === 'down').length;
+            return `<div class="syncwarn small" style="--wc:${worst}" title="${this._vesc(txt.replace(/<[^>]+>/g, ''))}">
+            <i class="ph ph-warning"></i>
+            <span>주문 수집 ${down ? `끊김 ${down}` : `지연 ${rows.length}`}${down && rows.length > down ? ` · 지연 ${rows.length - down}` : ''}</span>
+            <button onclick="app.switchView('integrations')">보기</button>
+        </div>`;
+        }
         return `<div class="syncwarn" style="--wc:${worst}">
             <i class="ph ph-warning-octagon"></i>
             <span>주문 수집이 멈춘 채널이 있습니다 — ${txt}</span>
@@ -9026,7 +9064,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const selectedBrandSummary = brandSummaryBase.find(r => String(r.brand.id) === String(accSel));
         const totalSummary = { active: brandSummaryBase.reduce((n, r) => n + r.active, 0), dailyBudget: brandSummaryBase.reduce((n, r) => n + r.dailyBudget, 0), budgetUnknown: brandSummaryBase.reduce((n, r) => n + r.budgetUnknown, 0), stop: brandSummaryBase.reduce((n, r) => n + r.stop, 0) };
         const sidePostKind = this.snsPostTab === 'review' ? 'review' : 'own';
-        const sidePostRows = (this.newsItems || []).filter(x => x.kind === sidePostKind);
+        const sidePostRows = this._snsPostRows(sidePostKind);
         const sideRows = [{ id: '전체', label: '전체', color: '#64748b', followers: cards.reduce((n, c) => n + Number(c.followers || 0), 0), posts: sidePostRows.length, ...totalSummary }, ...brandSummaryBase.map(r => ({ id: r.brand.id, label: r.brand.label || r.brand.name, color: this._snsBrandTone(r.brand.id, r.brand.label || r.brand.name).color, followers: followerCount(r.brand), posts: sidePostRows.filter(p => String(p.brand_id) === String(r.brand.id)).length, active: r.active, dailyBudget: r.dailyBudget, budgetUnknown: r.budgetUnknown, stop: r.stop }))];
         //  F 11-19 사장님: 왼쪽 브랜드 목록은 이름(+점 색)만 — 개수·일예산·중단 수는 가운데 표 위 요약줄(headMeta)에만
         const headMeta = r => !r ? '' : topMode === 'followers' ? `팔로워 ${Number(r.followers || 0).toLocaleString()}명`
@@ -9052,7 +9090,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (topMode === 'posts') {
             const tab = this.snsPostTab === 'review' ? 'review' : 'own';
             const postTabs = `<div class="sns-subtabs">${[['own','게시물'],['review','리뷰·언급']].map(([k,l]) => `<button class="${tab === k ? 'on' : ''}" onclick="app.setSnsPostTab('${k}')">${l}</button>`).join('')}</div>`;
-            const rawPosts = (this.newsItems || []).filter(x => x.kind === tab);
+            const rawPosts = this._snsPostRows(tab);
             const linked = x => adLinks.some(l => String(l.media_id || '') === String(x.media_id || x.id));
             const reaction = x => Number(x.reactions ?? x.likes ?? x.meta?.likes ?? 0) + Number(x.comments ?? x.meta?.comments ?? 0);
             const postVal = (x, k) => ({ title: x.title || x.snippet || '게시물', brand: this._snsBrandLabel(x.brand_id), date: String(x.published_at || x.created_at || '').slice(0, 10), linked: linked(x) ? '광고 붙음' : '광고 안 붙음', reaction: reaction(x) }[k]);
@@ -9063,7 +9101,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const postFilters = this._fltBadge('sns_posts');
             const pickedLinked = pickedPost && linked(pickedPost);
             const detail = pickedPost ? `<div class="m3-page sns-post-detail"><h2>${esc(pickedPost.title || pickedPost.snippet || '게시물')}</h2><div class="sns-post-detail-meta"><span>${esc(this._snsBrandLabel(pickedPost.brand_id))}</span><span>${esc(String(pickedPost.published_at || pickedPost.created_at || '').slice(0, 10) || '날짜 미확인')}</span><span>${pickedLinked ? '광고 붙음' : '광고 안 붙음'}</span><span>반응 ${reaction(pickedPost).toLocaleString()}</span></div>${this._photo(pickedPost.thumb || pickedPost.thumbnail_url, 'sns-post-detail-img')}<p>${esc(pickedPost.snippet || '본문 요약이 없습니다.')}</p></div>` : '<div class="m3-none mid">표시할 게시물이 없습니다.</div>';
-            return `<section class="m3-list sns-post-list">${mobileHead}${postTabs}<div class="m3-lbar"><div><b>${tab === 'review' ? '리뷰·언급' : '게시물기록'}</b><span>${visiblePosts.length}건</span></div></div>${postFilters ? `<div class="sns3-active-filters">${postFilters}</div>` : ''}<div class="sns-post-tablewrap"><table class="sns-post-table"><thead><tr>${postHead}</tr></thead><tbody>${postRows || '<tr><td colspan="6" class="m3-none">표시할 게시물이 없습니다.</td></tr>'}</tbody></table></div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 게시물 목록</button><b>게시물 상세</b></div>${detail}</section>`;
+            return `<section class="m3-list sns-post-list">${mobileHead}${postTabs}<div class="m3-lbar"><div><b>${tab === 'review' ? '리뷰·언급' : '게시물기록'}</b><span>${visiblePosts.length}건${rawPosts.length ? ` · 전체 ${rawPosts.length}건 · 마지막 수집 ${esc(lastCollected(rawPosts).slice(5).replace('-', '/'))}` : ''}</span></div></div>${postFilters ? `<div class="sns3-active-filters">${postFilters}</div>` : ''}<div class="sns-post-tablewrap"><table class="sns-post-table"><thead><tr>${postHead}</tr></thead><tbody>${postRows || '<tr><td colspan="6">' + compEmptyHtml(ownPostEmpty({ tab, loaded: !!this._snsPosts?.loaded, err: !!this._snsPosts?.err, accounts: (this.igAccounts || []).length, total: rawPosts.length, lastDay: lastCollected(rawPosts), filterLabel: Object.keys((this.tblFilt || {}).sns_posts || {}).length ? '열 필터' : '' }), esc) + '</td></tr>'}</tbody></table></div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 게시물 목록</button><b>게시물 상세</b></div>${detail}</section>`;
         }
         if (mode === 'active_ads') return `<section class="m3-list sns3-tablepane">${mobileHead}${adTabs}<div class="sns3-head"><div><b>${accSel === '전체' ? '전체 브랜드' : esc(selectedBrandSummary?.brand?.label || selectedBrandSummary?.brand?.name || '선택 브랜드')} 광고</b>${headSum ? `<span class="sns3-sum">${esc(headSum)}</span>` : ''}<span>중단 → 증액 → 유지 → 테스트 → 보류 · 같은 판정은 팔로워당 비용이 나쁜 순</span><span class="adr-line adr-kill">자동끄기: 오늘 지출 ${AUTO_KILL.today.toLocaleString('ko-KR')}원↑ &amp; 팔로워당 ${AUTO_KILL.cpf.toLocaleString('ko-KR')}원↑ → 매시 자동 끔</span>${this._adrHeadLine(accSel === '전체' ? null : selectedBrandSummary?.brand?.id)}</div>${filters}</div>${this._adrHeadLine(accSel === '전체' ? null : selectedBrandSummary?.brand?.id, 'adr-line-m')}${activeFilters ? `<div class="sns3-active-filters">${activeFilters}</div>` : ''}${excludedNote(ads.groups.excluded) ? `<div class="sns3-ex">${excludedNote(ads.groups.excluded)}</div>` : ''}<div class="sns3-tablewrap"><table class="sns3-table"><thead><tr>${tableHead}<th>작업</th></tr></thead><tbody>${tableRows || '<tr><td colspan="${SNS_ADS_VISIBLE_COLS}" class="m3-none">조건에 맞는 운영 중 광고가 없습니다.</td></tr>'}<tr class="sns-archive-toggle"><td colspan="${SNS_ADS_VISIBLE_COLS}"><button onclick="app.toggleSnsArchive()"><i class="ph ph-caret-${this.snsArchiveOpen ? 'down' : 'right'}"></i> 종료 ${filteredArchive.length}개</button></td></tr>${archiveRows}</tbody></table></div></section><section class="m3-doc"><div class="m3-tools"><button class="sns3-back" onclick="app.closeSnsDetail()"><i class="ph ph-caret-left"></i> 광고 목록</button><b>광고 상세</b></div>${setDetail || '<div class="m3-none mid">조건에 맞는 광고가 없습니다.</div>'}</section>`;
 
@@ -13694,6 +13732,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         let shown = cur.startsWith('l:') ? all.filter(x => x.list === cur.slice(2) && !x.done)
                                          : all.filter(F[cur] || F.all);
         const title = cur.startsWith('l:') ? cur.slice(2) : (TILES.find(t => t.k === cur) || {}).label || '전체';
+        const remQ = String(this.remQ || '').trim();
+        if (remQ) shown = remFilter(shown, remQ);   //  검색어 — 지금 보는 목록 안에서 제목·메모·목록·출처로 거른다
         const doneCnt = all.filter(x => x.done).length;
         // 목록별로 묶어 색 제목을 얹는다
         const groups = {};
@@ -13726,8 +13766,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         value="${esc(x.dueFromStep ? '' : (x.due || ''))}" onclick="event.stopPropagation()" onchange="app.setRemDue('${x.src}','${x.id}',this.value)" title="기한">
                     <button class="rm-x" title="지우기" onclick="event.stopPropagation();app.delRemItem('${x.src}','${x.id}')">✕</button>`}
                 </div>`).join('')}`;
-        }).join('') || this.dsBlock('rem', cur === 'all' ? 0 : all.length, 0, { what: '할 일', emptyTitle: '할 일이 없습니다', filterText: `‘${title}’ 목록`,
-            onClear: "app.remList2='all';app.remPick=null;app.requestRender()" });
+        }).join('') || this.dsBlock('rem', cur === 'all' ? 0 : all.length, 0, { what: '할 일', emptyTitle: '할 일이 없습니다', filterText: remQ ? `‘${title}’ 목록의 검색어 ‘${remQ}’` : `‘${title}’ 목록`,
+            onClear: remQ ? "app.remQ='';app.remPick=null;app.requestRender()" : "app.remList2='all';app.remPick=null;app.requestRender()" });
 
         const detail = pick ? `<div class="rm-detail">
                 <div class="rm-detail-type"><i class="ph ph-check-circle"></i>${esc(pick.list || '할 일')}</div>
@@ -13787,7 +13827,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     <button class="rm-loc" onclick="app.toggleRemSide(true)" title="목록 — 오늘·예정·목록들"><i class="ph ph-caret-left"></i> 목록</button>
                     <button class="rm-add" onclick="app.focusNewReminder()" title="새 할 일"><i class="ph ph-plus"></i></button>
                     <div class="rm-search"><i class="ph ph-magnifying-glass"></i><input placeholder="검색"
-                        value="${esc(this.remQ || '')}" oninput="app.remQ=this.value;app.requestRender()"></div>
+                        value="${esc(this.remQ || '')}" class="rm-q" oninput="app.remSearch(event)" oncompositionend="app.remSearch(event)">${this.remQ ? `<button class="rm-qx" title="검색어 지우기" onclick="app.remQ='';app.remPick=null;app.requestRender()">✕</button>` : ''}</div>
                 </div>
                 <h1 class="rm-h1">${esc(title)}</h1>
                 <div class="rm-sub">${doneCnt}개 완료됨${doneCnt ? ` · <a onclick="app.clearDoneReminders()">지우기</a>` : ''}</div>
@@ -13803,6 +13843,17 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${detail}
             </section>
         </div>`;
+    }
+    //  입력할 때마다 다시 그리면 입력칸이 새로 만들어진다 → 한글 조합 중엔 그리지 않고, 그린 뒤 포커스·커서를 되돌린다
+    remSearch(ev) {
+        this.remQ = String(ev.target.value || ''); clearTimeout(this._remQT);
+        if (ev.isComposing) return;
+        this._remQT = setTimeout(() => {
+            const a = document.activeElement, had = a && a.classList && a.classList.contains('rm-q');
+            const pos = had ? a.selectionStart : null;
+            this.remPick = null; this.render();
+            if (had) { const el = [...document.querySelectorAll('.rm-q')].find(x => x.offsetParent); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { } } }
+        }, 200);
     }
     focusNewReminder() { setTimeout(() => document.getElementById('rem-new')?.focus(), 30); }
     // 줄을 눌러 글자 고치기 — 그 자리에서 입력칸으로 바뀐다
@@ -14711,6 +14762,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const has = expHasFields(all);
         let list = all.filter(e => (e.spent_on || '').startsWith(month));
         if ((this.expCoFilter || 'ALL') !== 'ALL') list = list.filter(e => (e.company || '미지정') === this.expCoFilter);
+        const monthRows = list;   //  깔때기 값 목록·건수는 선택한 월 기준(월 합계와 같은 줄) — 전체 기간으로 세지 않는다
         const total = list.reduce((s, e) => s + Number(e.amount || 0), 0);
         const byCo = {};
         list.forEach(e => { const k = e.company || '미지정'; byCo[k] = (byCo[k] || 0) + Number(e.amount || 0); });
@@ -14752,7 +14804,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             entity: e.entity || '법인 미지정', category: e.category || '미분류', pay_method: e.pay_method || '미입력',
             vat: Number(e.vat) || 0, evidence: e.evidence || '미입력',
             vendor_link: e.vendor_id ? ((vlist.find(v => String(v.id) === String(e.vendor_id)) || {}).name || '(목록에 없음)') : '미연결',
-        })[k2] ?? '', all);
+        })[k2] ?? '', monthRows);
         const coBits = Object.entries(byCo).sort((a, b) => b[1] - a[1])
             .map(([k, v]) => `<span class="sum-b"><em>${esc(k)}</em>${won(v)}원</span>`).join('');
 
@@ -15036,8 +15088,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (!this.opage) this.opage = { rows: [], counts: null, total: 0, page: 0, size: 50, loaded: false, loading: false, key: '' };
         return this.opage;
     }
+    //  주문일 기간 거르기(깔때기 '오늘·어제·최근 7일·기간')는 서버 조회에 넣는다 — 지금 받은 한 쪽에만 걸면 '다음'에서 0건이 된다
+    _orderRange() {
+        return orderRangeOf(((this.tblFilt || {}).orders || {}).order_date);
+    }
     _opageKey() {
-        return [this.orderFilter || 'target', this.orderMall || 'ALL', (this.orderQuery || '').trim(), this.opage?.page || 0].join('|');
+        return [this.orderFilter || 'target', this.orderMall || 'ALL', (this.orderQuery || '').trim(), this.opage?.page || 0, (this._orderRange() || []).join('~')].join('|');
     }
     async loadOrderPage(force) {
         const pg = this._opageInit();
@@ -15071,6 +15127,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             //  입금 전 취소는 클레임이 아니다(돈이 안 오갔다) — '전체'에서만 '입금 전 취소'로 보인다
             else if (filter === 'claim') sel = sel.in('op_status', ['cancel', 'return', 'exchange']).not('fin_unpaid', 'is', true);
             if (q) sel = sel.or(`order_id.ilike.%${q}%,buyer_name.ilike.%${q}%,receiver_name.ilike.%${q}%,invoice_no.ilike.%${q}%`);
+            const rng = this._orderRange();   //  화면의 날짜(tblDay)는 한국 날짜 — 서버도 한국 시각 하루 경계로 자른다
+            const rb = orderRangeBounds(rng);
+            if (rb && rb.gte) sel = sel.gte('order_date', rb.gte);
+            if (rb && rb.lte) sel = sel.lte('order_date', rb.lte);
             const from = pg.page * SIZE;
             const { data, error, count } = await sel.order('order_date', { ascending: false }).range(from, from + SIZE - 1);
             if (error) throw error;
@@ -15113,6 +15173,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         }
         pg.loading = false;
         this.requestRender();
+        //  받는 동안 거르개·쪽이 또 바뀌었으면(그때 호출은 loading 이라 건너뜀) 지금 키로 한 번 더 받는다 — 낡은 쪽이 남지 않게
+        if (this._opageKey() !== key) return this.loadOrderPage(true);
     }
     //  ② 반려1 — 합배송 판정용 배송 전 주문 전체(최소 칸). 페이지·몰·검색 필터와 무관. 60초 안 재호출은 건너뜀(force 제외).
     _invalidateShipBundle() { const ix = this._shipBundleIdx; if (ix) { ix.at = 0; ix.gen = (ix.gen || 0) + 1; } this._shipAll = null; this._shipAllGen = (this._shipAllGen || 0) + 1; }
@@ -18905,6 +18967,21 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         };
         //  날짜 없는 기사(구글 검색 사본)는 합친 뒤 뺀다 — 수집일을 기사 날짜로 쓰면 옛 기사가 '이번 주'로 둔갑한다
         return { customer: customerList(rv.data || [], own), compete: competitionList(datedOnly(tr.data || [])) };
+    }
+    //  자사 게시물(own)·리뷰·언급(review) — 동종업계 뉴스(loadNews)는 이 종류를 안 받아와서 이 화면이 늘 0건이었다
+    _snsPostRows(kind) { return ((this._snsPosts || {})[kind]) || []; }
+    async loadSnsPosts(force) {
+        const st = this._snsPosts = this._snsPosts || { own: [], review: [], loaded: false, err: null, loading: false };
+        if (st.loading || (st.loaded && !st.err && !force)) return;
+        st.loading = true; st.err = null; this.requestRender();
+        try {
+            const q = k => this.supabase.from('news_items').select('*').eq('kind', k).order('published_at', { ascending: false, nullsFirst: false }).limit(400);
+            const [o, r] = await Promise.all([q('own'), q('review')]);
+            const bad = [o, r].find(x => !x || x.error);
+            if (bad) throw new Error((bad && bad.error && bad.error.message) || 'posts load failed');
+            st.own = o.data || []; st.review = r.data || []; st.loaded = true;
+        } catch (e) { st.err = String((e && e.message) || e || 'error'); st.loaded = true; }
+        st.loading = false; this.requestRender();
     }
     //  P0-01: 수집 실패 화면의 '다시 시도'
     retryNews() { if (this._newsLoading) return; this._newsLoading = true; this.requestRender(); this.loadNews(); }
