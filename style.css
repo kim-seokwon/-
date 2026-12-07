@@ -7040,3 +7040,15 @@ details.sns-fresh-bar.compact p{font-size:11.5px;margin:6px 0 0}
 
 /* 12-04 최근 주문 0원 → 취소·반품·입금 대기 꼬리표 */
 .ord-tag{display:inline-block;font-size:0.7rem;font-weight:700;padding:1px 6px;border:1px solid;border-radius:6px;line-height:1.4;vertical-align:1px}
+
+/* G(12-07) 홈 모바일: 지금 처리할 '미처리 주문·CS'를 월 실적보다 위에. 데스크톱 배치는 그대로 */
+@media screen and (max-width:768px){
+  .home-mode-pane>.home-sales-board{display:flex;flex-direction:column}
+  .home-sales-board>.home-sales-left{display:contents}
+  .home-sales-board>.home-orders-head{order:-2}
+  .home-sales-board .home-orders-block{order:-1;min-width:0}
+}
+
+/* D(12-07) 상품 메모 사진 미리보기 */
+.dt-photos{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.dt-photos img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--border,#e5e7eb);cursor:pointer}
