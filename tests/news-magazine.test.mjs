@@ -117,7 +117,7 @@ test('뉴스탭 화면: 매거진 구조(요약 띠·섹션·브랜드 서랍), 
         assert.ok(r.includes(t), t);
     assert.ok(!r.includes('m3-list') && !r.includes('selectNews'), '옛 3단·고르기 없음');
     assert.ok(!/['"`]—['"`]/.test(r.replace(/dfmt[^\n]*\n[^\n]*/, '')), '빈 값을 — 로 찍지 않음(서랍의 변화칸 제외)');
-    assert.match(method('_compBrandHTML'), /<a class="cb-li" href="\$\{esc\(p\.url/, '브랜드 한 장 글 줄도 원문 링크');
+    assert.match(method('_compBrandHTML'), /<a class="cb-li" href="\$\{this\._href\(p\.url/, '브랜드 한 장 글 줄도 원문 링크');
 });
 test('사진은 자르지 않는다: _photo = contain + 같은 사진 흐린 바탕, 실패하면 칸 제거, 따옴표 깨짐 없음', () => {
     const Cls = new Function(`return class { _vesc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')} ${method('_photo')} }`)();

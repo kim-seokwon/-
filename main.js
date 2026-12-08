@@ -270,7 +270,7 @@ class BhasApp {
         if (!container) { window.__BHAS_ACTIVE_TOASTS__.delete(cleanMsg); return; }
         const toast = document.createElement('div');
         toast.className = 'toast';
-        toast.innerHTML = `<i class="ph ph-bell-ringing" style="font-size: 1.2rem; color: var(--primary);"></i> <span>${message}</span>`;
+        toast.innerHTML = `<i class="ph ph-bell-ringing" style="font-size: 1.2rem; color: var(--primary);"></i> <span>${this._msgHTML(message)}</span>`;
         container.appendChild(toast);
 
         // Trigger reflow
@@ -1141,8 +1141,8 @@ class BhasApp {
             container.innerHTML = `
                 <div class="glass confirm-modal-content" onclick="event.stopPropagation()">
                     <div class="confirm-modal-icon"><i class="ph ph-warning-circle"></i></div>
-                    <div class="confirm-modal-title">${title}</div>
-                    <div class="confirm-modal-message">${message.replace(/\n/g, '<br>')}</div>
+                    <div class="confirm-modal-title">${this._vesc(title)}</div>
+                    <div class="confirm-modal-message">${this._msgHTML(message).replace(/\n/g, '<br>')}</div>
                     <div class="confirm-modal-buttons">
                         <button class="confirm-modal-btn confirm-modal-cancel" id="confirm-cancel">취소</button>
                         <button class="confirm-modal-btn confirm-modal-delete" id="confirm-ok" style="${title.includes('삭제') ? '' : 'background: var(--primary); box-shadow: 0 4px 12px rgba(37,99,235,0.3);'}">${title.includes('삭제') ? '삭제' : '확인'}</button>
@@ -2063,7 +2063,7 @@ class BhasApp {
                                 }).join('')}
                             </div>
                             <div class="mms-foot">
-                                <span>${name} · ${role === 'MASTER' ? '마스터 관리자' : (role === 'STAFF' ? '업무 직원' : '파트너사')}</span>
+                                <span>${this._vesc(name)} · ${role === 'MASTER' ? '마스터 관리자' : (role === 'STAFF' ? '업무 직원' : '파트너사')}</span>
                                 <button id="mms-logout"><i class="ph ph-power"></i> 로그아웃</button>
                             </div>
                         </div>
@@ -2081,10 +2081,10 @@ class BhasApp {
                         <span>검색</span>
                         <kbd>/</kbd>
                     </div>
-                    <div class="tt-profile" title="${name} · ${role === 'MASTER' ? '마스터 관리자' : (role === 'STAFF' ? '업무 직원' : '파트너사')}">
-                        <div class="tt-avatar">${name[0]}</div>
+                    <div class="tt-profile" title="${this._vesc(name)} · ${role === 'MASTER' ? '마스터 관리자' : (role === 'STAFF' ? '업무 직원' : '파트너사')}">
+                        <div class="tt-avatar">${this._vesc(name[0])}</div>
                         <div class="tt-userinfo">
-                            <span class="tt-name">${name}</span>
+                            <span class="tt-name">${this._vesc(name)}</span>
                             <span class="tt-role">${role === 'MASTER' ? '마스터 관리자' : (role === 'STAFF' ? '업무 직원' : '파트너사')}</span>
                         </div>
                     </div>
@@ -2103,9 +2103,9 @@ class BhasApp {
                                 <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 0.5rem;">
                                     <button class="breadcrumb-back-btn btn-secondary" style="padding: 6px 12px; border-radius: 8px; font-size: 0.85rem;"><i class="ph ph-arrow-left"></i> 뒤로</button>
                                     <h1 style="margin: 0; font-size: 1.4rem; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                                        ${p?.name || '상세보기'}
+                                        ${this._vesc(p?.name || '상세보기')}
                                         <span class="company-tag" style="border-color: ${bColor}; color: ${this._contrastText(bColor)}; background: ${bColor}; border-width: 1px; font-size: 0.8rem;">
-                                            <i class="ph ph-buildings"></i> ${bName}
+                                            <i class="ph ph-buildings"></i> ${this._vesc(bName)}
                                         </span>
                                     </h1>
                                 </div>
@@ -2122,7 +2122,7 @@ class BhasApp {
                                     <select id="global-company-filter" class="glass brand-select" style="color: white; border: 1px solid rgba(var(--tint),0.1); border-radius: 8px; padding: 6px 10px; outline: none; cursor: pointer; font-size: 0.85rem; flex: 1; min-width: 0;">
                                         <option value="all" style="background: #0f172a; color: white;" ${this.selectedCompanyId === 'all' ? 'selected' : ''}>전체 브랜드</option>
                                         ${(mockData.brands || []).map(b => `
-                                            <option value="${b.id}" style="background: #0f172a; color: white;" ${this.selectedCompanyId === b.id ? 'selected' : ''}>${b.name}</option>
+                                            <option value="${b.id}" style="background: #0f172a; color: white;" ${this.selectedCompanyId === b.id ? 'selected' : ''}>${this._vesc(b.name)}</option>
                                         `).join('')}
                                     </select>
                                 ` : ''}
@@ -2158,10 +2158,10 @@ class BhasApp {
                                             <i class="ph ${t.meta.level === 'overdue' ? 'ph-warning-circle' : 'ph-clock-countdown'}" style="font-size:1.1rem; margin-top:2px; color:${t.meta.level === 'overdue' ? '#ef4444' : '#f59e0b'};"></i>
                                             <div style="flex:1; display:flex; flex-direction:column; gap:4px; overflow:hidden;">
                                                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                                                    <span style="font-size:0.75rem; color:var(--primary); font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><strong>[${t.brandName}]</strong> <span style="color:var(--text-muted);">${t.projectName}</span></span>
+                                                    <span style="font-size:0.75rem; color:var(--primary); font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><strong>[${this._vesc(t.brandName)}]</strong> <span style="color:var(--text-muted);">${this._vesc(t.projectName)}</span></span>
                                                     <span style="font-size:0.72rem; font-weight:700; flex-shrink:0; padding:2px 7px; border-radius:5px; color:#fff; background:${t.meta.level === 'overdue' ? '#ef4444' : '#f59e0b'};">${t.meta.label}</span>
                                                 </div>
-                                                <span style="font-size:0.9rem; color:#fff; line-height:1.3;">${t.text}</span>
+                                                <span style="font-size:0.9rem; color:#fff; line-height:1.3;">${this._vesc(t.text)}</span>
                                             </div>
                                         </li>
                                     `).join('');
@@ -2170,8 +2170,8 @@ class BhasApp {
                                         <li class="noti-todo-item" data-project-id="${m.product_id}" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-radius:10px; background:rgba(99,102,241,0.06); margin-bottom:6px; border:1px solid rgba(99,102,241,0.25); cursor:pointer;" onmouseover="this.style.background='rgba(99,102,241,0.12)';" onmouseout="this.style.background='rgba(99,102,241,0.06)';">
                                             <i class="ph ph-at" style="font-size:1.1rem; margin-top:2px; color:#818cf8;"></i>
                                             <div style="flex:1; display:flex; flex-direction:column; gap:4px; overflow:hidden;">
-                                                <span style="font-size:0.75rem; color:var(--text-muted);">${m.type === 'todo' ? '할일' : '메모'} · ${m.projectName}</span>
-                                                <span style="font-size:0.9rem; color:#fff; line-height:1.3;">${m.text}</span>
+                                                <span style="font-size:0.75rem; color:var(--text-muted);">${m.type === 'todo' ? '할일' : '메모'} · ${this._vesc(m.projectName)}</span>
+                                                <span style="font-size:0.9rem; color:#fff; line-height:1.3;">${this._vesc(m.text)}</span>
                                             </div>
                                         </li>
                                     `).join('');
@@ -2192,10 +2192,10 @@ class BhasApp {
                                                         <div class="noti-quick-check" data-id="${todo.id}" data-pid="${todo.product_id}" style="width: 16px; height: 16px; border: 2px solid var(--card-border); border-radius: 4px; display: flex; align-items: center; justify-content: center; margin-top: 3px; background: transparent; flex-shrink: 0; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='var(--primary)'; this.style.boxShadow='0 0 5px var(--primary)';" onmouseout="this.style.borderColor='var(--card-border)'; this.style.boxShadow='none';"></div>
                                                         <div style="flex: 1; display: flex; flex-direction: column; gap: 4px; overflow: hidden;">
                                                             <div style="display: flex; justify-content: space-between; align-items: center;">
-                                                                <span style="font-size: 0.75rem; font-weight: 500; color: var(--primary);"><strong style="color: var(--primary);">[${todo.companyName}]</strong> <span style="color: var(--text-muted);">${todo.projectName}</span></span>
+                                                                <span style="font-size: 0.75rem; font-weight: 500; color: var(--primary);"><strong style="color: var(--primary);">[${this._vesc(todo.companyName)}]</strong> <span style="color: var(--text-muted);">${this._vesc(todo.projectName)}</span></span>
                                                                 <span style="font-size: 0.75rem; color: var(--text-muted); background: rgba(0,0,0,0.2); padding: 2px 6px; border-radius: 4px;">${todo.due_date ? this.formatDateToUI(todo.due_date) : '일정'}</span>
                                                             </div>
-                                                            <span style="font-size: 0.9rem; color: #fff; font-weight: 400; line-height: 1.3;">${todo.text}</span>
+                                                            <span style="font-size: 0.9rem; color: #fff; font-weight: 400; line-height: 1.3;">${this._vesc(todo.text)}</span>
                                                         </div>
                                                     </li>
                                                 `).join('')}
@@ -2392,7 +2392,7 @@ class BhasApp {
                     <select id="quick-todo-pid" class="login-input" style="background: rgba(0,0,0,0.8); color: white;">
                         <option value="">시즌 선택</option>
                         ${mockData.products.filter(p => this.currentUser.role !== 'CLIENT' || p.company_id === this.currentUser.company_id).map(p => `
-                            <option value="${p.id}" ${this.activeProjectId === String(p.id) ? 'selected' : ''}>${p.name}</option>
+                            <option value="${p.id}" ${this.activeProjectId === String(p.id) ? 'selected' : ''}>${this._vesc(p.name)}</option>
                         `).join('')}
                     </select>
                 </div>
@@ -2410,7 +2410,7 @@ class BhasApp {
                     <select id="quick-todo-assignee" class="login-input" style="background: rgba(0,0,0,0.8); color: white;">
                         <option value="">담당자 선택</option>
                         ${mockData.companies.filter(c => c.role === 'MASTER' || c.role === 'STAFF').map(c => `
-                            <option value="${c.id}">@${c.name}</option>
+                            <option value="${c.id}">@${this._vesc(c.name)}</option>
                         `).join('')}
                     </select>
                 </div>
@@ -2465,7 +2465,7 @@ class BhasApp {
                     <select id="quick-doc-pid" class="login-input" style="background: rgba(0,0,0,0.8); color: white;">
                         <option value="">시즌 선택</option>
                         ${mockData.products.filter(p => this.currentUser.role !== 'CLIENT' || p.company_id === this.currentUser.company_id).map(p => `
-                            <option value="${p.id}">${p.name}</option>
+                            <option value="${p.id}">${this._vesc(p.name)}</option>
                         `).join('')}
                     </select>
                 </div>
@@ -2544,7 +2544,7 @@ class BhasApp {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 2rem;">
                     <div>
                         <h2 style="font-size: 1.5rem; display: flex; align-items: center; gap: 10px; margin-bottom: 0.5rem; color: var(--text-main);">${stage.icon} ${stage.label} 상세 설정</h2>
-                        <span style="font-size: 0.9rem; color: var(--text-muted);">${project.name}</span>
+                        <span style="font-size: 0.9rem; color: var(--text-muted);">${this._vesc(project.name)}</span>
                     </div>
                      <button id="close-sidebar-btn" style="background: transparent; border: none; font-size: 1.5rem; color: var(--text-muted); cursor: pointer; transition: 0.2s;" onmouseover="this.style.color='white';" onmouseout="this.style.color='var(--text-muted)';"><i class="ph ph-x"></i></button>
                 </div>
@@ -2565,7 +2565,7 @@ class BhasApp {
 
                 <div class="login-field" style="margin-bottom: 1.5rem; flex: 1; display: flex; flex-direction: column;">
                     <label>세부 내용 / 메모</label>
-                    <textarea id="stage-note-input" class="login-input" style="flex: 1; min-height: 200px; resize: none; padding: 1rem;" placeholder="이 공정에 대한 세부 내용이나 특이사항을 기입해주세요..." ${readOnly ? 'disabled' : ''}>${stageData.note || ''}</textarea>
+                    <textarea id="stage-note-input" class="login-input" style="flex: 1; min-height: 200px; resize: none; padding: 1rem;" placeholder="이 공정에 대한 세부 내용이나 특이사항을 기입해주세요..." ${readOnly ? 'disabled' : ''}>${this._vesc(stageData.note || '')}</textarea>
                 </div>
 
                 <div class="login-field" style="margin-bottom: 1.5rem;">
@@ -2583,8 +2583,8 @@ class BhasApp {
                         <!-- 연동된 문서 목록 노출 및 팝업 연동 -->
                         <div id="stage-linked-docs" style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
                             ${project.documents.filter(d => d.type === docType).map(doc => `
-                                <div class="glass" style="padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="app.showFileModal('${doc.url}', '${doc.name}')">
-                                    <span><i class="ph ph-file-text"></i> ${doc.name}</span>
+                                <div class="glass" style="padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; display: flex; justify-content: space-between; align-items: center;" onclick="app.showFileModal('${this._jsq(doc.url)}', '${this._jsq(doc.name)}')">
+                                    <span><i class="ph ph-file-text"></i> ${this._vesc(doc.name)}</span>
                                     <i class="ph ph-magnifying-glass" style="color: var(--primary);"></i>
                                 </div>
                             `).join('')}
@@ -2716,13 +2716,13 @@ class BhasApp {
                 <div style="flex: 1; overflow-y: auto;">
                     <h2 style="margin-bottom: 2rem; display: flex; align-items: center; gap: 8px;"><i class="ph ph-note-pencil"></i> 할 일 기록</h2>
                     <div style="margin-bottom: 1.5rem; font-size: 0.9rem; color: var(--text-muted); padding-bottom: 1rem; border-bottom: 1px dashed rgba(var(--tint),0.1);">
-                        <div style="margin-bottom: 5px;"><strong>시즌:</strong> ${project.name}</div>
-                        <div style="margin-bottom: 5px;"><strong>할 일:</strong> <span style="color: white;">${todo.text}</span></div>
+                        <div style="margin-bottom: 5px;"><strong>시즌:</strong> ${this._vesc(project.name)}</div>
+                        <div style="margin-bottom: 5px;"><strong>할 일:</strong> <span style="color: white;">${this._vesc(todo.text)}</span></div>
                         <div style="margin-bottom: 5px;"><strong>마감일:</strong> ${todo.due_date ? this.formatDateToUI(todo.due_date) : '일정'}</div>
                     </div>
                     <div class="login-field" style="margin-top: 1rem;">
                         <label>메모/피드백</label>
-                        <textarea id="todo-memo-text" class="login-input" placeholder="이 할 일에 대한 메모나 진행 상황을 우측 화면에서 넓게 확인하고 기입하세요." style="min-height: 300px; resize: vertical; line-height: 1.6; font-size: 0.95rem;">${todo.memo || ''}</textarea>
+                        <textarea id="todo-memo-text" class="login-input" placeholder="이 할 일에 대한 메모나 진행 상황을 우측 화면에서 넓게 확인하고 기입하세요." style="min-height: 300px; resize: vertical; line-height: 1.6; font-size: 0.95rem;">${this._vesc(todo.memo || '')}</textarea>
                     </div>
                 </div>
                 <div style="display: flex; gap: 1rem; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid rgba(var(--tint),0.1);">
@@ -4201,7 +4201,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         cols.forEach(([k, label]) => { this._tblLabels[view][k] = label; });
         return cols.map(([k, label, cls, filterable = true]) => `<th class="${cls || ''}${srt.k === k ? ' srt' : ''}${flt[k] ? ' flt' : ''}"
             onclick="app.sortTbl('${view}','${k}')" title="눌러서 줄 세우기${filterable ? ' · 깔때기로 거르기' : ''}">${esc(label)}${srt.k === k ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}${filterable ? `<button class="th-f"
-            onclick="app.openTblFilter(event,'${view}','${k}','${esc(label)}')" title="${esc(label)} 거르기"><i class="ph${flt[k] ? '-fill' : ''} ph-funnel"></i></button>` : ''}</th>`).join('');
+            onclick="app.openTblFilter(event,'${view}','${k}','${this._jsq(label)}')" title="${esc(label)} 거르기"><i class="ph${flt[k] ? '-fill' : ''} ph-funnel"></i></button>` : ''}</th>`).join('');
     }
     //  거르고 줄 세운 결과 — val(row, key) 가 그 칸의 값을 돌려준다
     _applyTbl(view, rows, val, base) {
@@ -4405,7 +4405,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${R(!isList, '생산 현황', jobsN, `app.setVenMode('jobs')`, 0, 'ph-factory')}
                 ${R(isList && cur === 'ALL', '생산처', all.length, `app.navPick('vendors','cat','ALL')`, 0, 'ph-address-book')}
                 ${S('생산처 분류', 'vcat', CATS.filter(c2 => n(c2)).map(c2 => R(isList && cur === c2, c2, n(c2),
-                    `app.navPick('vendors','cat',decodeURIComponent('${encodeURIComponent(c2)}'))`, 1, this._vendorCatColor(c2))).join(''))}`;
+                    `app.navPick('vendors','cat',decodeURIComponent('${encodeURIComponent(c2).replace(/'/g, '%27')}'))`, 1, this._vendorCatColor(c2))).join(''))}`;
         }
         if (view === 'orders') {
             const all = this.orders || [];
@@ -4437,7 +4437,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${R(m === 'ALL' && f === 'claim', '취소·반품·교환', sc ? sc.claim : n(o => ['cancel', 'return', 'exchange'].includes(this._orderState(o)) && !this._isUnpaidCancel(o)), `app.navPick('orders','st','claim')`, 0, 'ph-arrow-u-up-left')}
                 ${R(m === 'ALL' && f === 'all', '전체', sc ? sc.all : all.length, `app.navPick('orders','st','all')`, 0, 'ph-tray')}
                 ${S('몰별', 'omall', namedMalls.map(x => this._mallNavRow(String(m) === String(x.k), x,
-                    `app.navPick('orders','mall','${esc(x.k)}')`)).join(''))}`;
+                    `app.navPick('orders','mall','${this._jsq(x.k)}')`)).join(''))}`;
         }
 
         if (view === 'cs') {
@@ -4449,7 +4449,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${CS_WAIT.map(w => [w, n(t => csWaitingAt(t) === w)]).filter(([, c]) => c).map(([w, c]) => R(f === w && k2 === 'ALL' && b2 === 'ALL', w, c, `app.navPick('cs','st','${w}')`, 1)).join('')}
                 ${R(f === '전체' && k2 === 'ALL' && b2 === 'ALL', '전체', all.length, `app.navPick('cs','st','전체')`, 0, 'ph-tray')}
                 ${S('유형별', 'cskind', this.CS_KINDS.map(x => R(k2 === x, x,
-                    n(t => t.kind === x), `app.navPick('cs','kind','${esc(x)}')`, 1)).join(''))}
+                    n(t => t.kind === x), `app.navPick('cs','kind','${this._jsq(x)}')`, 1)).join(''))}
                 ${S('브랜드별', 'csbrd', brands.map(b => R(String(b2) === String(b.id), b.name,
                     n(t => String(t.brand_id) === String(b.id)), `app.navPick('cs','brd','${b.id}')`, 1, b.brand_color)).join(''))}`;
         }
@@ -4476,7 +4476,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             return `<div class="m3-h">보기</div>
                 ${R(co === 'ALL', `${cm} 전체`, inM.length, `app.navPick('expenses','co','ALL')`, 0, 'ph-tray')}
                 ${S(expHasFields(all) ? '귀속별' : '회사별', 'expco', cos.map(c => R(co === c, c,
-                    inM.filter(e => (e.company || '미지정') === c).length, `app.navPick('expenses','co','${esc(c)}')`, 1)).join(''))}
+                    inM.filter(e => (e.company || '미지정') === c).length, `app.navPick('expenses','co','${this._jsq(c)}')`, 1)).join(''))}
                 ${S('달별', 'expm', months.slice(0, 18).map(m => R(cm === m, m,
                     all.filter(e => (e.spent_on || '').startsWith(m)).length, `app.navPick('expenses','m','${m}')`, 1)).join(''))}`;
         }
@@ -4495,7 +4495,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${S('용도별', 'qpu', [['ALL', '판매·원가 모두'], ['sale', PURPOSE.sale], ['cost', PURPOSE.cost]].map(([v, t]) => R(pu === v, t,
                     v === 'ALL' ? all.length : n(q => purposeOf(q) === v), `app.navPick('quotes','pu','${v}')`, 1)).join(''))}
                 ${S('고객사별', 'qcl', clients.slice(0, 40).map(c => R(cl === c, c,
-                    n(q => q.client_name === c), `app.navPick('quotes','cl','${esc(c)}')`, 1)).join(''))}`;
+                    n(q => q.client_name === c), `app.navPick('quotes','cl','${this._jsq(c)}')`, 1)).join(''))}`;
         }
         return '';
     }
@@ -4531,7 +4531,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             ${sec('상태', 'st', [
                 ['ACTIVE', '진행 중', active], ['ALL', '전체 상태', items.length],
                 ...this.ITEM_STATUSES.map(st => [st, st, n(i => (i.status || '') === st)])
-            ].map(([k, t, cnt]) => row(curSt === k, t, cnt, `app.itemNavPick('st','${encodeURIComponent(k)}')`, 1, this.ITEM_SC[k])).join(''))}
+            ].map(([k, t, cnt]) => row(curSt === k, t, cnt, `app.itemNavPick('st','${encodeURIComponent(k).replace(/'/g, '%27')}')`, 1, this.ITEM_SC[k])).join(''))}
             ${sec('시즌별', 'sea', sea.map(p => row(String(curS) === String(p.id), this._seasonLabel(p),
                 n(i => String(i.product_id) === String(p.id)), `app.itemNavPick('sea','${p.id}')`, 1,
                 (brands.find(b => b.id === p.brand_id) || {}).brand_color)).join('')
@@ -4568,7 +4568,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (this.macMode) {
             if (g.head === 'orders' || g.head === 'sales') {
                 const tabs = g.tabs.filter(t => !t.hidden);
-                return `<aside class="appside category-work-nav ${g.head === 'sales' ? 'finance-work-nav' : 'sales-work-nav'}"><div class="m3-h">${esc(g.label)}</div>${tabs.map(t => `<button class="m3-s${view === t.k ? ' on' : ''}" onclick="app.switchAppTab('${esc(win)}','${t.k}')"><i class="ph ${this.APP_ICONS[t.k] || 'ph-dot'}" style="color:#0a84ff"></i><span>${esc(t.t)}</span></button>`).join('')}</aside>`;
+                return `<aside class="appside category-work-nav ${g.head === 'sales' ? 'finance-work-nav' : 'sales-work-nav'}"><div class="m3-h">${esc(g.label)}</div>${tabs.map(t => `<button class="m3-s${view === t.k ? ' on' : ''}" onclick="app.switchAppTab('${this._jsq(win)}','${t.k}')"><i class="ph ${this.APP_ICONS[t.k] || 'ph-dot'}" style="color:#0a84ff"></i><span>${esc(t.t)}</span></button>`).join('')}</aside>`;
             }
             //  창 안에 대분류·중분류(형제 화면) 목록을 다시 그리지 않는다 — 그건 전역 사이드바 몫(사장님 11-18).
             //  왼쪽은 그 화면 자신의 거르기만, 없으면 2단.
@@ -4748,7 +4748,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const recent = known.slice(0, 3), older = known.slice(3);
             const cols = [...recent.map(l => ({ label: l, ls: [l], click: l })), ...(older.length ? [{ label: '그 전', ls: older, click: '' }] : []), ...(pv.launches.includes(UNKNOWN) ? [{ label: UNKNOWN, ls: [UNKNOWN], click: UNKNOWN }] : [])];
             const n = (ls, c) => ls.reduce((s2, l) => s2 + pv.n(l, c), 0);
-            const cell = (col, c) => { const v = n(col.ls, c); if (!v) return '<td></td>'; const on = f.cat === c && (col.click ? f.launch === col.click : false); return `<td${on ? ' class="on"' : ''}><button onclick="app.cskuSet('launch','${esc(col.click)}');app.cskuSet('cat','${esc(c)}')">${v}</button></td>`; };
+            const cell = (col, c) => { const v = n(col.ls, c); if (!v) return '<td></td>'; const on = f.cat === c && (col.click ? f.launch === col.click : false); return `<td${on ? ' class="on"' : ''}><button onclick="app.cskuSet('launch','${this._jsq(col.click)}');app.cskuSet('cat','${this._jsq(c)}')">${v}</button></td>`; };
             const colTot = col => pv.cats.reduce((s2, c) => s2 + n(col.ls, c), 0);
             const all3 = pv.cats.reduce((s2, c) => s2 + n(pv.launches, c), 0);
             const ps = this.cskuPivotSort, psCol = cols.find(c => c.label === ps);
@@ -4970,7 +4970,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <p class="fi-note">폴더 권한은 마스터만 바꿀 수 있습니다.</p>`}
 
             <div class="fi-act" style="justify-content:space-between">
-                <button class="mbtn" onclick="app.renameNoteFolder('${esc(name)}')">이름 바꾸기</button>
+                <button class="mbtn" onclick="app.renameNoteFolder('${this._jsq(name)}')">이름 바꾸기</button>
                 <span style="display:flex;gap:7px">
                     <button class="mbtn" onclick="app.closeGlobalModal()">닫기</button>
                     ${isMaster ? `<button class="mbtn pri" id="nf-save">저장</button>` : ''}
@@ -5440,7 +5440,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         (this.orders || []).forEach(o => {
             if (hit(o.order_id, o.receiver_name, o.buyer_name, (o.items || []).map(x => x.product_name).join(' '))) {
                 add('주문', 'ph-shopping-bag-open', '#30d158', o.receiver_name || o.buyer_name || o.order_id,
-                    [o.order_id, o.order_date].filter(Boolean).join(' · '), `app.findGo('orders','${this._vesc(this._ordKey(o))}')`);
+                    [o.order_id, o.order_date].filter(Boolean).join(' · '), `app.findGo('orders','${this._jsq(this._ordKey(o))}')`);
             }
         });
         (this.csList || []).forEach(t => {
@@ -5824,7 +5824,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 `, `<button class="mbtn pri" onclick="app.openTechPackFile('${t.id}', false, true)">열기</button>
                     ${viewable ? `<button class="mbtn" onclick="app.previewTechPack('${t.id}')">미리보기</button>` : ''}
                     <button class="mbtn${viewable ? '' : ' pri'}" onclick="app.openTechPackFile('${t.id}', true)">내려받기</button>
-                    <button class="mbtn danger" onclick="app.deleteTechPack('${t.id}','${esc(t.style_name || '')}')">삭제</button>`);
+                    <button class="mbtn danger" onclick="app.deleteTechPack('${t.id}','${this._jsq(t.style_name || '')}')">삭제</button>`);
             }
             let thumb = ''; try { thumb = garmentPreviewSVG(t.config, false); } catch (_e) {}
             return wrap(t.style_name || '무제', t.style_no || '', `
@@ -5838,7 +5838,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <button class="mbtn" onclick="app.previewTechPack('${t.id}')">미리보기</button>
                 <button class="mbtn" onclick="app.downloadTechPack('${t.id}')">다운로드</button>
                 <button class="mbtn" onclick="app.printTechPack('${t.id}')">인쇄</button>
-                <button class="mbtn danger" onclick="app.deleteTechPack('${t.id}','${esc(t.style_name || '')}')">삭제</button>`);
+                <button class="mbtn danger" onclick="app.deleteTechPack('${t.id}','${this._jsq(t.style_name || '')}')">삭제</button>`);
         }
         if (view === 'items') {
             const it = (this.pItems || []).find(x => String(x.id) === String(this.itemSel));
@@ -5877,7 +5877,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${(it.sale_names || []).length
                     ? (it.sale_names || []).map(n2 => `<div class="dt-li sale">
                         <span>${esc(n2)}</span>
-                        <button class="dt-x" title="떼기" onclick="app.itemDelSale('${it.id}','${esc(n2).replace(/'/g, "\\'")}')">×</button></div>`).join('')
+                        <button class="dt-x" title="떼기" onclick="app.itemDelSale('${it.id}','${this._jsq(n2)}')">×</button></div>`).join('')
                     : '<div class="dt-li"><span>아직 안 붙였습니다</span><b></b></div>'}
                 ${(() => { const sold = this._itemSold(it);
                     return sold ? `<div class="dt-f"><span>팔린 수량</span><b>${sold.qty}개 · 주문 ${sold.n}건</b></div>` : ''; })()}
@@ -5939,12 +5939,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${items.length ? `<div class="dt-sec">상품·옵션 ${items.length}</div>
                     ${items.map(i => `<div class="dt-li ord-detail-item"><span title="${esc([i.product_name, i.option_name].filter(Boolean).join(' · '))}">${esc(i.product_name || '-')}${i.option_name ? `<small>${esc(i.option_name)}</small>` : ''}</span><b>${esc(String(i.quantity || 1))}개</b></div>`).join('')}` : ''}
                 <div class="dt-sec">CS ${cs.length ? `${cs.length}건` : ''}</div>
-                ${cs.length ? cs.map(t => `<button type="button" class="dt-li ord-cs-link" onclick="app.openOrderCS('${esc(orderWin)}','${esc(String(t.id))}')"><span>${esc(t.kind || 'CS')}</span><b>${esc([viewStatus(t), String(t.occurred_on || t.created_at || '').slice(0, 10)].filter(Boolean).join(' · '))}</b></button>`).join('') : '<div class="dt-none ord-cs-none">CS 없음</div>'}
+                ${cs.length ? cs.map(t => `<button type="button" class="dt-li ord-cs-link" onclick="app.openOrderCS('${this._jsq(orderWin)}','${esc(String(t.id))}')"><span>${esc(t.kind || 'CS')}</span><b>${esc([viewStatus(t), String(t.occurred_on || t.created_at || '').slice(0, 10)].filter(Boolean).join(' · '))}</b></button>`).join('') : '<div class="dt-none ord-cs-none">CS 없음</div>'}
                 <div class="dt-sec">변경 이력</div>
                 ${shownHistory.length ? shownHistory.map(h => `<div class="dt-li ord-history"><span>${esc(h.text || h.action || h.status || '변경')}</span><b>${esc(this._orderDateText(h.at || h.created_at || h.date) || String(h.at || h.created_at || h.date || '').slice(0, 16))}</b></div>`).join('') : '<div class="dt-none sm">기록 없음</div>'}
             `, `<button class="mbtn" onclick="app.moveOrderDetail(-1)"${orderAt <= 0 ? ' disabled' : ''}><i class="ph ph-caret-left"></i> 이전 주문</button>
                 <button class="mbtn" onclick="app.moveOrderDetail(1)"${orderAt < 0 || orderAt >= orderRows.length - 1 ? ' disabled' : ''}>다음 주문 <i class="ph ph-caret-right"></i></button>
-                <button class="mbtn pri" onclick="app.csFromOrder('${esc(String(o.order_id))}','${esc(String(o.mall_key || ''))}')">CS 접수</button>`);
+                <button class="mbtn pri" onclick="app.csFromOrder('${esc(String(o.order_id))}','${this._jsq(String(o.mall_key || ''))}')">CS 접수</button>`);
         }
         if (view === 'cs') {
             const t = (this.csList || []).find(x => String(x.id) === String(this.csSel));
@@ -6049,8 +6049,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     ${prev != null ? f('전월 대비', prev > 0 ? `${amt >= prev ? '▲' : '▼'} ${Math.abs(Math.round((amt - prev) / prev * 100))}% (전월 ${won(prev)})` : '전월 매출 없음') : ''}
                     ${sc.m == null ? `${f('매출 있는 달', `${act}개월`)}${f('월 평균', won(act ? b.total / act : 0))}${f('가장 큰 달', b.cells[best] ? `${best + 1}월 · ${won(b.cells[best])}` : '-')}` : ''}
                     <div class="dt-sec">월별</div>
-                    ${b.cells.map((v, i) => `<div class="dt-li${sc.m === i ? ' on' : ''}" style="cursor:pointer" onclick="app.selectSalesCell('${this._vesc(b.name).replace(/'/g, '&#39;')}',${i})"><span>${i + 1}월</span><b>${v ? won(v) : '·'}</b></div>`).join('')}`,
-                    `<button class="mbtn pri" onclick="app.setSalesBrand('${this._vesc(b.name).replace(/'/g, '&#39;')}')">브랜드 상세</button>`);
+                    ${b.cells.map((v, i) => `<div class="dt-li${sc.m === i ? ' on' : ''}" style="cursor:pointer" onclick="app.selectSalesCell('${this._jsq(b.name)}',${i})"><span>${i + 1}월</span><b>${v ? won(v) : '·'}</b></div>`).join('')}`,
+                    `<button class="mbtn pri" onclick="app.setSalesBrand('${this._jsq(b.name)}')">브랜드 상세</button>`);
             }
         }
         if (view === 'expenses') {
@@ -6311,12 +6311,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                 <div class="todo-quick-check" data-id="${todo.id}" data-pid="${todo.product_id}" style="width: 20px; height: 20px; border: 2px solid var(--card-border); border-radius: 6px; display: flex; align-items: center; justify-content: center; background: transparent; flex-shrink: 0; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='var(--primary)'; this.style.boxShadow='0 0 5px var(--primary)';" onmouseout="this.style.borderColor='var(--card-border)'; this.style.boxShadow='none';">
                                 </div>
                                 <div style="flex: 1; display: flex; flex-direction: column; gap: 6px; overflow: hidden; min-width: 0;">
-                                    <div style="font-size: 0.95rem; font-weight: 500; color: var(--text-main); line-height: 1.4; white-space: normal; word-break: break-all;">${todo.text}</div>
+                                    <div style="font-size: 0.95rem; font-weight: 500; color: var(--text-main); line-height: 1.4; white-space: normal; word-break: break-all;">${this._vesc(todo.text)}</div>
                                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                        <span style="font-size: 0.8rem; font-weight: 600; color: var(--primary);">[${todo.companyName}]</span>
-                                        <span class="todo-project-link" style="color: var(--text-muted); font-size: 0.75rem;">${todo.projectName}</span>
-                                        ${title === '요청한 일' ? `<span style="font-size: 0.75rem; color: #10b981; background: rgba(16,185,129,0.1); padding: 2px 6px; border-radius: 4px;"><i class="ph ph-user"></i> 담당: ${todo.assigneeName}</span>` : ''}
-                                        ${title === '내가 할 일' && todo.created_by !== userId ? `<span style="font-size: 0.75rem; color: #f59e0b; background: rgba(245,158,11,0.1); padding: 2px 6px; border-radius: 4px;"><i class="ph ph-paper-plane-tilt"></i> 요청자: ${todo.creatorName}</span>` : ''}
+                                        <span style="font-size: 0.8rem; font-weight: 600; color: var(--primary);">[${this._vesc(todo.companyName)}]</span>
+                                        <span class="todo-project-link" style="color: var(--text-muted); font-size: 0.75rem;">${this._vesc(todo.projectName)}</span>
+                                        ${title === '요청한 일' ? `<span style="font-size: 0.75rem; color: #10b981; background: rgba(16,185,129,0.1); padding: 2px 6px; border-radius: 4px;"><i class="ph ph-user"></i> 담당: ${this._vesc(todo.assigneeName)}</span>` : ''}
+                                        ${title === '내가 할 일' && todo.created_by !== userId ? `<span style="font-size: 0.75rem; color: #f59e0b; background: rgba(245,158,11,0.1); padding: 2px 6px; border-radius: 4px;"><i class="ph ph-paper-plane-tilt"></i> 요청자: ${this._vesc(todo.creatorName)}</span>` : ''}
                                     </div>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
@@ -6344,7 +6344,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                 <select id="todo-brand-filter" class="glass brand-select" style="color: white; border: 1px solid rgba(var(--tint),0.1); border-radius: 8px; padding: 6px 12px; outline: none; cursor: pointer; box-sizing: border-box;">
                                     <option value="all" style="background: #0f172a; color: white;" ${this.selectedCompanyId === 'all' ? 'selected' : ''}>전체 브랜드</option>
                                     ${(mockData.brands || []).map(b => `
-                                        <option value="${b.id}" style="background: #0f172a; color: white;" ${this.selectedCompanyId === b.id ? 'selected' : ''}>${b.name}</option>
+                                        <option value="${b.id}" style="background: #0f172a; color: white;" ${this.selectedCompanyId === b.id ? 'selected' : ''}>${this._vesc(b.name)}</option>
                                     `).join('')}
                                 </select>
                             ` : ''}
@@ -6372,16 +6372,16 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                     return `
                                         <div class="glass" style="padding: 1rem; border-radius: 16px; margin-bottom: 1rem; border-left: 4px solid ${brandColor};">
                                             <div style="font-size: 0.85rem; font-weight: 600; color: ${brandColor}; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
-                                                <i class="ph ph-buildings"></i> ${company ? company.name : cid}
+                                                <i class="ph ph-buildings"></i> ${this._vesc(company ? company.name : cid)}
                                             </div>
                                             <ul class="todo-list" style="margin: 0; padding: 0; list-style: none;">
                                                 ${groupedByCompany[cid].map(todo => `
                                                     <li class="todo-item" data-todo-id="${todo.id}" data-project-id="${todo.product_id}" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: rgba(var(--tint),0.02); margin-bottom: 6px; border: 1px solid rgba(var(--tint),0.04); transition: 0.2s; cursor: pointer;" onmouseover="this.style.background='rgba(var(--tint),0.06)';" onmouseout="this.style.background='rgba(var(--tint),0.02)';">
                                                         <div class="todo-quick-check" data-id="${todo.id}" data-pid="${todo.product_id}" style="width: 18px; height: 18px; border: 2px solid var(--card-border); border-radius: 5px; flex-shrink: 0;"></div>
                                                         <div style="flex: 1; display: flex; flex-direction: column; gap: 4px; overflow: hidden; min-width: 0;">
-                                                            <div style="font-size: 0.9rem; font-weight: 500; color: var(--text-main); line-height: 1.4; white-space: normal; word-break: break-all;">${todo.text}</div>
+                                                            <div style="font-size: 0.9rem; font-weight: 500; color: var(--text-main); line-height: 1.4; white-space: normal; word-break: break-all;">${this._vesc(todo.text)}</div>
                                                             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                                                <span style="font-size: 0.75rem; color: var(--text-muted);">${todo.projectName}</span>
+                                                                <span style="font-size: 0.75rem; color: var(--text-muted);">${this._vesc(todo.projectName)}</span>
                                                                 <span style="font-size: 0.7rem; color: var(--text-muted); background: rgba(0,0,0,0.2); padding: 2px 6px; border-radius: 4px;">${todo.due_date ? this.formatDateToUI(todo.due_date) : '-'}</span>
                                                             </div>
                                                         </div>
@@ -6545,14 +6545,14 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const verTag = d => d.ver ? `<span class="fd-ver ${d.ver.cls}" title="${esc(d.ver.note || d.ver.tag)}">${esc(d.ver.tag)}</span>` : '';
             //  pid 를 주면 왼쪽에 펼침 삼각형이 붙는다(대분류). depth 1 은 그 아래 중분류.
             const side = (key, label, icon, n, color, depth, pid, open) => `<div class="fd-s${cur === key ? ' on' : ''}${depth ? ' d1' : ''}"
-                onclick="app.setDocCategory('${key}')" oncontextmenu="app.docFolderMenu(event,'${key}')">
+                onclick="app.setDocCategory('${this._jsq(key)}')" oncontextmenu="app.docFolderMenu(event,'${this._jsq(key)}')">
                 ${pid ? `<button class="fd-tw${open ? ' on' : ''}" onclick="event.stopPropagation();app.toggleDocSeason('${pid}')"><i class="ph ph-caret-right"></i></button>` : ''}
                 <i class="ph ${icon}" style="color:${color || '#0a84ff'}"></i><span>${esc(label)}</span><em>${n}</em></div>`;
             //  접히는 구역 머리
             const sec = (name, inner, defOpen, add) => {
                 const v = (this.docOpenSec || {})[name];
                 const open = v === undefined ? defOpen !== false : v;
-                return `<div class="fd-sh tog${open ? ' on' : ''}" onclick="app.toggleDocSec('${name}')">
+                return `<div class="fd-sh tog${open ? ' on' : ''}" onclick="app.toggleDocSec('${this._jsq(name)}')">
                     <i class="ph ph-caret-right"></i>${esc(name)}
                     ${add ? `<button class="nav-add" title="${esc(add.t)}" onclick="event.stopPropagation();${add.run}">＋</button>` : ''}
                 </div>${open ? inner : ''}`;
@@ -6594,8 +6594,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 const inCat = docs.filter(d => d.category === c);
                 const open = !!(this.docRowOpen || {})[c];
                 const latest = inCat.map(d => String(d.date || '')).filter(Boolean).sort().at(-1) || '';
-                return `<div class="fd3-r folder${open ? ' open' : ''}" ondblclick="app.setDocCategory('${esc(c)}')">
-                    <span class="fd3-name"><button class="fd3-disclose" onclick="event.stopPropagation();app.toggleDocRowFolder('${esc(c)}')" title="${open ? '접기' : '펼치기'}"><i class="ph ph-caret-right"></i></button><i class="ph-fill ph-folder fd3-ic"></i><b>${esc(c)}</b></span>
+                return `<div class="fd3-r folder${open ? ' open' : ''}" ondblclick="app.setDocCategory('${this._jsq(c)}')">
+                    <span class="fd3-name"><button class="fd3-disclose" onclick="event.stopPropagation();app.toggleDocRowFolder('${this._jsq(c)}')" title="${open ? '접기' : '펼치기'}"><i class="ph ph-caret-right"></i></button><i class="ph-fill ph-folder fd3-ic"></i><b>${esc(c)}</b></span>
                     <time>${esc(finderDate(latest))}</time><span class="fd3-size">${inCat.length ? `${inCat.length}개 항목` : '—'}</span><span class="fd3-tag"></span>
                 </div>${open ? inCat.map(d => fileRow(d, docs.indexOf(d), true)).join('') : ''}`;
             }).join('');
@@ -6660,10 +6660,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     </div>
                     <div class="fd-body">
                         ${(docs.length || cur === 'root')
-                            ? (view === 'grid' ? `<div class="fd-grid">${cur === 'root' ? categories.map(c => `<button class="fd-it folder" onclick="app.setDocCategory('${esc(c)}')"><span class="fd-th"><i class="ph-fill ph-folder"></i></span><span class="fd-nm">${esc(c)}</span></button>`).join('') : grid}</div>`
+                            ? (view === 'grid' ? `<div class="fd-grid">${cur === 'root' ? categories.map(c => `<button class="fd-it folder" onclick="app.setDocCategory('${this._jsq(c)}')"><span class="fd-th"><i class="ph-fill ph-folder"></i></span><span class="fd-nm">${esc(c)}</span></button>`).join('') : grid}</div>`
                                : `<div class="fd-list"><div class="fd3-head">${[['name', '이름'], ['date', '수정일'], ['size', '크기'], ['brand', '태그']]
                                     .map(([k2, t]) => { const { srt, flt } = this._tblState('documents');
-                                        return `<span class="fh fdh-${k2}${srt.k === k2 ? ' srt' : ''}${flt[k2] ? ' flt' : ''}" onclick="app.sortTbl('documents','${k2}')">${esc(t)}${srt.k === k2 ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}<button class="th-f" onclick="app.openTblFilter(event,'documents','${k2}','${esc(t)}')"><i class="ph${flt[k2] ? '-fill' : ''} ph-funnel"></i></button></span>`; }).join('')}</div>${cur === 'root' ? rootRows : rows}</div>`)
+                                        return `<span class="fh fdh-${k2}${srt.k === k2 ? ' srt' : ''}${flt[k2] ? ' flt' : ''}" onclick="app.sortTbl('documents','${k2}')">${esc(t)}${srt.k === k2 ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}<button class="th-f" onclick="app.openTblFilter(event,'documents','${k2}','${this._jsq(t)}')"><i class="ph${flt[k2] ? '-fill' : ''} ph-funnel"></i></button></span>`; }).join('')}</div>${cur === 'root' ? rootRows : rows}</div>`)
                             : `<div class="fd-none">${q ? '찾는 자료가 없습니다' : '이 위치에 자료가 없습니다'}</div>`}
                     </div>
                     <div class="fd-foot">
@@ -6744,7 +6744,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                             <div class="schedule-summary glass" style="padding: 1.5rem; border-radius: 20px; margin-bottom: 1.5rem; background: rgba(0,0,0,0.2); border: 1px solid rgba(var(--tint),0.05);">
                                 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;">
                                     <h3 style="margin: 0; font-size: 1.1rem; color: white;"><i class="ph ph-calendar-check" style="color: var(--primary);"></i> 생산 일정 요약</h3>
-                                    <span style="font-size: 0.8rem; color: var(--text-muted);">현재 공정: <b style="color: var(--primary);">${product.status || '대기'}</b></span>
+                                    <span style="font-size: 0.8rem; color: var(--text-muted);">현재 공정: <b style="color: var(--primary);">${this._vesc(product.status || '대기')}</b></span>
                                 </div>
                                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.75rem;">
                                     ${STAGES.slice(0, 4).map(stage => {
@@ -6817,10 +6817,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                         const isMine = memoAuthor === this.currentUser.name;
                                         return `
                                         <div style="display: flex; flex-direction: column; align-items: ${isMine ? 'flex-end' : 'flex-start'}; width: 100%;">
-                                            <div style="font-size: 0.7rem; color: var(--text-muted); margin-bottom: 4px; padding: 0 4px;">${memoAuthor} ${memoDate ? `· ${memoDate}` : ''}</div>
+                                            <div style="font-size: 0.7rem; color: var(--text-muted); margin-bottom: 4px; padding: 0 4px;">${this._vesc(memoAuthor)} ${memoDate ? `· ${memoDate}` : ''}</div>
                                             <div style="display: flex; align-items: flex-end; gap: 6px; max-width: 90%;">
                                                 ${isMine && this.canDelete(m) ? `<button onclick="app.handleDelete(event, 'memo', '${m.id}', '${product.id}')" style="width: 20px; height: 20px; border-radius: 6px; background: rgba(var(--tint),0.05); border: 1px solid rgba(var(--tint),0.1); color: var(--text-muted); font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s; padding: 0; flex-shrink: 0;" onmouseover="this.style.background='rgba(239,68,68,0.8)'; this.style.color='white'; this.style.borderColor='rgba(239,68,68,1)'" onmouseout="this.style.background='rgba(var(--tint),0.05)'; this.style.color='var(--text-muted)'; this.style.borderColor='rgba(var(--tint),0.1)'"><i class="ph ph-x"></i></button>` : ''}
-                                                <div style="background: ${isMine ? 'var(--primary)' : 'rgba(var(--tint),0.1)'}; color: white; padding: 10px 14px; border-radius: 16px; font-size: 0.95rem; word-break: break-word; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">${memoText}</div>
+                                                <div style="background: ${isMine ? 'var(--primary)' : 'rgba(var(--tint),0.1)'}; color: white; padding: 10px 14px; border-radius: 16px; font-size: 0.95rem; word-break: break-word; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">${this._vesc(memoText)}</div>
                                                 ${!isMine && this.canDelete(m) ? `<button onclick="app.handleDelete(event, 'memo', '${m.id}', '${product.id}')" style="width: 20px; height: 20px; border-radius: 6px; background: rgba(var(--tint),0.05); border: 1px solid rgba(var(--tint),0.1); color: var(--text-muted); font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s; padding: 0; flex-shrink: 0;" onmouseover="this.style.background='rgba(239,68,68,0.8)'; this.style.color='white'; this.style.borderColor='rgba(239,68,68,1)'" onmouseout="this.style.background='rgba(var(--tint),0.05)'; this.style.color='var(--text-muted)'; this.style.borderColor='rgba(var(--tint),0.1)'"><i class="ph ph-x"></i></button>` : ''}
                                             </div>
                                         </div>
@@ -6841,12 +6841,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                             <li class="todo-item ${todo.completed ? 'completed' : ''}" data-todo-id="${todo.id}" style="display: flex; align-items: center; gap: 12px; cursor: pointer; transition: 0.2s; position: relative; padding: 8px 12px; border-radius: 12px;" onmouseover="this.style.background='rgba(var(--tint),0.05)';" onmouseout="this.style.background='transparent';">
                                                 <input type="checkbox" class="todo-checkbox-left" ${todo.completed ? 'checked' : ''} style="width: 18px; height: 18px; cursor: pointer; flex-shrink: 0;">
                                                 <div style="flex: 1; display: flex; align-items: center; gap: 10px; overflow: hidden;">
-                                                    <span class="todo-text" style="flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${todo.text}</span>
+                                                    <span class="todo-text" style="flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${this._vesc(todo.text)}</span>
                                                     <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
                                                         <select class="todo-assignee-select glass" data-id="${todo.id}" style="padding: 2px 4px; border-radius: 4px; font-size: 0.7rem; background: rgba(0,0,0,0.2); color: white; border: 1px solid var(--card-border); max-width: 85px; width: auto;" onclick="event.stopPropagation()">
                                                             <option value="">미지정</option>
                                                             ${mockData.companies.filter(c => c.role === 'MASTER' || c.role === 'STAFF' || c.id === product.company_id).map(c => `
-                                                                <option value="${c.id}" ${todo.assignee === c.id ? 'selected' : ''}>${c.name}</option>
+                                                                <option value="${c.id}" ${todo.assignee === c.id ? 'selected' : ''}>${this._vesc(c.name)}</option>
                                                             `).join('')}
                                                         </select>
                                                         <div style="font-size: 0.7rem; color: var(--text-muted); border: 1px solid var(--card-border); border-radius: 4px; padding: 2px 6px; background: rgba(0,0,0,0.2); cursor: pointer; display: flex; align-items: center; gap: 4px; position: relative; min-width: 60px; box-sizing: border-box;" onclick="event.stopPropagation(); this.querySelector('input').showPicker();">
@@ -6881,7 +6881,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                             return `
                                             <div class="photo-item" style="position: relative; cursor: pointer;" onclick="app.showFileModal(${this._vesc(JSON.stringify(String(photoObj.url || '')))}, '제작 사진')">
                                                 <img src="${this._vesc(this._safeFileUrl(photoObj.url))}" alt="제작 사진">
-                                                ${this.canDelete(photoObj) ? `<button onclick="event.stopPropagation(); app.handleDelete(event, 'photo', '${photoObj.id || photoObj.url}', '${product.id}')" style="position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 4px; background: rgba(0,0,0,0.5); border: 1px solid rgba(var(--tint),0.2); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; transition: 0.2s;" onmouseover="this.style.background='rgba(239,68,68,0.8)'; this.style.borderColor='rgba(239,68,68,1)'" onmouseout="this.style.background='rgba(0,0,0,0.5)'; this.style.borderColor='rgba(var(--tint),0.2)'"><i class="ph ph-x"></i></button>` : ''}
+                                                ${this.canDelete(photoObj) ? `<button onclick="event.stopPropagation(); app.handleDelete(event, 'photo', '${this._jsq(photoObj.id || photoObj.url)}', '${product.id}')" style="position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 4px; background: rgba(0,0,0,0.5); border: 1px solid rgba(var(--tint),0.2); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; transition: 0.2s;" onmouseover="this.style.background='rgba(239,68,68,0.8)'; this.style.borderColor='rgba(239,68,68,1)'" onmouseout="this.style.background='rgba(0,0,0,0.5)'; this.style.borderColor='rgba(var(--tint),0.2)'"><i class="ph ph-x"></i></button>` : ''}
                                             </div>
                                         `}).join('')}
                                         <div class="add-photo-btn" id="add-photo-btn">
@@ -6901,7 +6901,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                             <div class="doc-item glass" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border-radius: 12px; border: 1px solid var(--card-border); background: rgba(var(--tint),0.02);">
                                                 <div style="display: flex; align-items: center; gap: 10px; overflow: hidden; flex: 1;">
                                                     <i class="ph ph-file-text" style="font-size: 1.2rem; color: var(--primary);"></i>
-                                                    <span style="font-size: 0.9rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${doc.name}</span>
+                                                    <span style="font-size: 0.9rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${this._vesc(doc.name)}</span>
                                                 </div>
                                                 <div style="display: flex; gap: 8px; align-items: center;">
                                                     <a href="${this._vesc(this._safeFileUrl(doc.url) || '#')}" target="_blank" rel="noopener noreferrer" style="padding: 4px 8px; border-radius: 6px; background: rgba(37,99,235,0.1); color: var(--primary); font-size: 0.75rem; text-decoration: none;" onmouseover="this.style.background='rgba(37,99,235,0.2)'" onmouseout="this.style.background='rgba(37,99,235,0.1)'">열기</a>
@@ -6945,9 +6945,9 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         <div class="mrow-r">
                             ${c.active === false ? '<span class="mpill gray">퇴사·정지</span>' : `<span class="mpill ${roleP(c.role)}">${esc(c.role)}</span>`}
                             <button class="mbtn edit-user-btn" data-id="${c.id}">수정</button>
-                            <button class="mbtn" onclick="app.setAccountActive('${c.id}','${esc(c.name)}',${c.active === false})">${c.active === false ? '복귀' : '퇴사 처리'}</button>
-                            <button class="mbtn" onclick="app.changeAccountPassword('${c.id}','${esc(c.username)}')">비번</button>
-                            <button class="mbtn danger icon" title="삭제" onclick="app.deleteAccount('${c.id}','${esc(c.name)}')"><i class="ph ph-trash"></i></button>
+                            <button class="mbtn" onclick="app.setAccountActive('${c.id}','${this._jsq(c.name)}',${c.active === false})">${c.active === false ? '복귀' : '퇴사 처리'}</button>
+                            <button class="mbtn" onclick="app.changeAccountPassword('${c.id}','${this._jsq(c.username)}')">비번</button>
+                            <button class="mbtn danger icon" title="삭제" onclick="app.deleteAccount('${c.id}','${this._jsq(c.name)}')"><i class="ph ph-trash"></i></button>
                         </div>
                     </div>`).join('') || '<div class="mnone">계정이 없습니다</div>'}
                     <div class="mrow-add" id="add-account-btn"><i class="ph ph-plus-circle"></i> 계정 추가</div>
@@ -7009,7 +7009,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     <div class="tl-row ${isDone ? 'tl-row-done' : ''}" data-id="${p.id}">
                         <div class="tl-row-head">
                             <div class="tl-row-title">
-                                <span class="tl-pname">${p.name}</span>
+                                <span class="tl-pname">${this._vesc(p.name)}</span>
                                 <span class="company-tag tl-brand" style="border-color:${bColor}; color:${this._contrastText(bColor)}; background:${bColor};"><i class="ph ph-buildings"></i> ${this._brandName(p)}</span>
                             </div>
                             <div class="tl-row-meta">
@@ -7571,7 +7571,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const rec = brands.find(x => x.name === b.name);
             const prevAmt = (!yearMode && rec && li > 0) ? (rec.cells[li - 1]?.amt || 0) : 0;
             const cnt = cntByBrand[b.name] || 0;
-            return `<article class="sv-card sv-m" onclick="app.setSalesBrand('${this._vesc(b.name).replace(/'/g, "\\'")}')" style="cursor:pointer;border-left:4px solid ${b.color}">
+            return `<article class="sv-card sv-m" onclick="app.setSalesBrand('${this._jsq(b.name)}')" style="cursor:pointer;border-left:4px solid ${b.color}">
                 <div class="sv-eb">${this._vesc(b.name)}${b.kind === 'consulting' ? ' · 컨설팅' : ''} <span style="float:right">자세히 ${ico('arrow-right')}</span></div>
                 <strong>${svWon(b.amt)}</strong>
                 <small>점유율 ${thisM ? Math.round(b.amt / thisM * 100) : 0}%${cnt ? ` · 주문 ${cnt.toLocaleString()}건 · 객단가 ${svWon(b.amt / cnt)}` : ''}${!partialMonth && prevAmt > 0 ? ` · 전월 ${b.amt >= prevAmt ? '▲' : '▼'} ${Math.abs(Math.round((b.amt - prevAmt) / prevAmt * 100))}%` : ''}</small>
@@ -7630,7 +7630,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     </select>`)}
             <div class="mp-body">
             <div class="analysis-layout" style="display:flex;gap:1.3rem;align-items:flex-start">
-                ${this._brandRail([{ value: 'ALL', label: '전체 통합', active: bf === 'ALL', onclick: "app.setSalesBrand('ALL')" }].concat(brands.map(b => ({ value: b.name, label: this._vesc(b.name), active: bf === b.name, color: colorOf(b.name), onclick: `app.setSalesBrand('${this._vesc(b.name).replace(/'/g, "\\'")}')` }))))}
+                ${this._brandRail([{ value: 'ALL', label: '전체 통합', active: bf === 'ALL', onclick: "app.setSalesBrand('ALL')" }].concat(brands.map(b => ({ value: b.name, label: this._vesc(b.name), active: bf === b.name, color: colorOf(b.name), onclick: `app.setSalesBrand('${this._jsq(b.name)}')` }))))}
                 <div class="analysis-content" style="flex:1;min-width:0">
                     ${content}
                 </div>
@@ -8134,7 +8134,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const card = (icon, title, sub, body) => `<div class="glass" style="padding:1.2rem 1.3rem;border-radius:18px"><div style="font-size:0.9rem;font-weight:700;margin-bottom:0.7rem"><i class="ph ${icon}" style="color:#6366f1"></i> ${title} <span style="font-size:0.7rem;color:var(--text-muted);font-weight:600">${sub}</span></div>${body}</div>`;
         const empty = t => `<div style="color:var(--text-muted);font-size:0.84rem;padding:0.8rem 0">${t}</div>`;
         const st = (this.custState || {})[brand];
-        const retry = `<button onclick="app._retryCustProfile('${this._vesc(brand).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="margin-left:8px;padding:3px 10px;border-radius:7px;border:1px solid var(--primary);background:transparent;color:var(--primary);font-size:0.74rem;font-weight:700;cursor:pointer">다시 시도</button>`;
+        const retry = `<button onclick="app._retryCustProfile('${this._jsq(brand)}')" style="margin-left:8px;padding:3px 10px;border-radius:7px;border:1px solid var(--primary);background:transparent;color:var(--primary);font-size:0.74rem;font-weight:700;cursor:pointer">다시 시도</button>`;
         if (st === 'error') return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.3rem;margin-top:1.3rem">${card('ph-users-three', '고객 구성', range.label, empty(`<span style="color:#ef4444">불러오지 못했습니다</span> (${this._vesc((this.custErr || {})[brand] || '')})${retry}`))}</div>`;
         if (!a) return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.3rem;margin-top:1.3rem">${card('ph-users-three', '고객 구성', range.label, empty('불러오는 중…'))}</div>`;
         const bar = (label, v, tot, color = '#6366f1') => { const pct = tot ? Math.round(v / tot * 1000) / 10 : 0; return `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:2px"><span>${this._vesc(label)}</span><b>${v.toLocaleString()}건 <span style="color:var(--text-muted);font-weight:500;font-size:0.68rem">${pct}%</span></b></div><div style="height:7px;border-radius:4px;background:rgba(148,163,184,0.18);overflow:hidden"><div style="height:100%;width:${pct}%;background:${color};border-radius:4px"></div></div></div>`; };
@@ -8191,7 +8191,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     </select>`)}
             <div class="it-pills">
                 ${names.length ? names.map(n => `<button class="it-pill${bf === n ? ' on' : ''}"
-                    onclick="app.setAnalysisBrand('${this._vesc(n).replace(/'/g, "\\'")}')">${this._vesc(n)}</button>`).join('')
+                    onclick="app.setAnalysisBrand('${this._jsq(n)}')">${this._vesc(n)}</button>`).join('')
                   : '<span class="mu" style="font-size:11.5px;color:var(--text-muted)">연동된 판매 브랜드가 없습니다</span>'}
                 <span class="pill-sp"></span>
                 <span class="sync-b">브랜드마다 고객이 달라 통합하지 않습니다</span>
@@ -8288,10 +8288,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const sub = `<div class="cp-sub">${[['targets', '대상 명단'], ['coupon', '재구매 쿠폰']].map(([k, t]) => `<button class="it-pill${(this.crmTab || 'targets') === k ? ' on' : ''}" id="crm-tab-${k}" onclick="app.setCRMTab('${k}')">${t}</button>`).join('')}</div>`;
         if (this.crmTab === 'coupon') {
             return `<div class="mp crm-page">${this._mpTop('고객 CRM', brand ? `${esc(brand)} · 재구매 쿠폰 주기 관리` : '브랜드를 고르세요', '')}
-            <div class="it-pills">${names.map(n => `<button class="it-pill${brand === n ? ' on' : ''}" onclick="app.setCRMBrand('${esc(n).replace(/'/g, "\\'")}')">${esc(n)}</button>`).join('') || '<span class="mu">연동된 판매 브랜드가 없습니다</span>'}</div>
+            <div class="it-pills">${names.map(n => `<button class="it-pill${brand === n ? ' on' : ''}" onclick="app.setCRMBrand('${this._jsq(n)}')">${esc(n)}</button>`).join('') || '<span class="mu">연동된 판매 브랜드가 없습니다</span>'}</div>
             <div class="mp-body">${sub}${this.renderCoupon(brand)}</div></div>`;
         }
-        const body = state === 'error' ? `<div class="crm-empty bad">불러오지 못했습니다 · ${esc((this.crmErr || {})[brand] || '')}<button onclick="app._retryCRM('${esc(brand).replace(/'/g, "\\'")}')">다시 시도</button></div>`
+        const body = state === 'error' ? `<div class="crm-empty bad">불러오지 못했습니다 · ${esc((this.crmErr || {})[brand] || '')}<button onclick="app._retryCRM('${this._jsq(brand)}')">다시 시도</button></div>`
             : (!data ? `<div class="crm-empty">${state === 'loading' ? '고객 주문을 불러오는 중…' : '브랜드를 선택해 주세요.'}</div>`
             : `<section class="crm-list"><div class="crm-list-head"><div><b>${active[1]} 명단</b><span>${active[2]} · ${rows.length.toLocaleString()}명</span></div>
                 <button class="crm-csv" onclick="app.downloadCRMCSV()"><i class="ph ph-download-simple"></i> CSV 받기</button></div>
@@ -8299,7 +8299,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${rows.length ? rows.map(r => `<tr><td><code>${esc(r.member_id)}</code></td><td>${esc(r.name || '—')}</td><td>${esc(r.last)}</td><td class="num">${won(r.spend)}원</td><td class="num">${r.gone_days.toLocaleString()}일</td></tr>`).join('') : '<tr><td colspan="5" class="crm-none">해당 고객이 없습니다</td></tr>'}
                 </tbody></table></div></section>`);
         return `<div class="mp crm-page">${this._mpTop('고객 CRM', brand ? `${esc(brand)} · 발송 없이 대상만 추립니다` : '브랜드를 고르세요', '')}
-            <div class="it-pills">${names.map(n => `<button class="it-pill${brand === n ? ' on' : ''}" onclick="app.setCRMBrand('${esc(n).replace(/'/g, "\\'")}')">${esc(n)}</button>`).join('') || '<span class="mu">연동된 판매 브랜드가 없습니다</span>'}
+            <div class="it-pills">${names.map(n => `<button class="it-pill${brand === n ? ' on' : ''}" onclick="app.setCRMBrand('${this._jsq(n)}')">${esc(n)}</button>`).join('') || '<span class="mu">연동된 판매 브랜드가 없습니다</span>'}
                 <span class="pill-sp"></span><span class="sync-b"><i class="ph ph-shield-check"></i> 전화·이메일 제외 · 회원ID만</span></div>
             <div class="mp-body">${data ? `<div class="crm-meta"><span><i class="ph ph-clock"></i> 최근 주문 ${esc((data.latest_order || '').slice(5) || '없음')}</span>${data.own_store_only ? '<span><i class="ph ph-storefront"></i> 자사몰 주문 기준</span>' : ''}</div>` : ''}
             ${sub}<div class="crm-intro"><div><span>CRM 대상</span><b>돌아올 가능성이 있는 고객부터 봅니다</b></div><p>카드를 누르면 Cafe24 쿠폰 대상용 명단을 확인하고 CSV로 받을 수 있습니다. 실제 발송은 하지 않습니다.</p></div>
@@ -8932,7 +8932,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         <div style="font-size:0.78rem;color:var(--text-muted)">${handle}</div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0">
-                        ${a.ig_business_id ? `<button onclick="app.igFeedPreview('${a.ig_business_id}','${esc(this._brandNameById(a.brand_id))}','${a.id}')" style="font-size:0.72rem;padding:6px 10px;border-radius:8px;border:1px solid var(--primary);background:rgba(99,102,241,0.1);color:var(--primary);cursor:pointer;font-weight:600;white-space:nowrap"><i class="ph ph-images-square"></i> 피드 미리보기</button>` : ''}
+                        ${a.ig_business_id ? `<button onclick="app.igFeedPreview('${a.ig_business_id}','${this._jsq(this._brandNameById(a.brand_id))}','${a.id}')" style="font-size:0.72rem;padding:6px 10px;border-radius:8px;border:1px solid var(--primary);background:rgba(99,102,241,0.1);color:var(--primary);cursor:pointer;font-weight:600;white-space:nowrap"><i class="ph ph-images-square"></i> 피드 미리보기</button>` : ''}
                         <button onclick="app.igSetHandle('${a.id}')" aria-label="계정 설정" title="계정(핸들) 설정" style="font-size:0.85rem;width:32px;height:32px;padding:0;border-radius:8px;border:1px solid var(--card-border);background:transparent;color:var(--text-muted);cursor:pointer;flex-shrink:0"><i class="ph ph-gear"></i></button>
                     </div>
                 </div>
@@ -9247,7 +9247,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <div style="display:flex;align-items:center;gap:22px">
                     <div style="width:80px;height:80px;border-radius:50%;flex:0 0 auto;background:linear-gradient(45deg,#f09433,#dc2743,#bc1888);padding:2.5px">
                         <div style="width:100%;height:100%;border-radius:50%;background:${t.bg};padding:2px;box-sizing:border-box">
-                            <div style="width:100%;height:100%;border-radius:50%;background:${t.ph} ${p.profile_picture_url ? `url('${p.profile_picture_url}') center/cover no-repeat` : ''}"></div>
+                            <div style="width:100%;height:100%;border-radius:50%;background:${t.ph} ${p.profile_picture_url ? `url('${this._vesc(String(p.profile_picture_url).replace(/'/g, '%27').replace(/\\/g, '%5C'))}') center/cover no-repeat` : ''}"></div>
                         </div>
                     </div>
                     <div style="display:flex;flex:1;text-align:center">
@@ -9258,7 +9258,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 </div>
                 ${p.name ? `<div style="margin-top:12px;font-size:.86rem;font-weight:600">${esc(p.name)}</div>` : ''}
                 ${bio ? `<div style="font-size:.86rem;line-height:1.45;margin-top:2px">${bio}</div>` : ''}
-                ${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noreferrer" style="font-size:.86rem;color:${t.link};text-decoration:none">${esc(String(p.website).replace(/^https?:\/\//, ''))}</a>` : ''}
+                ${p.website ? `<a href="${this._href(p.website)}" target="_blank" rel="noreferrer" style="font-size:.86rem;color:${t.link};text-decoration:none">${esc(String(p.website).replace(/^https?:\/\//, ''))}</a>` : ''}
                 <div style="display:flex;gap:6px;margin:14px 0 4px">
                     <button style="flex:1;border:0;background:${t.btn};border-radius:8px;padding:7px 0;font-size:.82rem;font-weight:700;color:${t.fg};cursor:default">프로필 편집</button>
                     <button style="flex:1;border:0;background:${t.btn};border-radius:8px;padding:7px 0;font-size:.82rem;font-weight:700;color:${t.fg};cursor:default">프로필 공유</button>
@@ -9507,7 +9507,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     _brandNameById(id) { const b = (mockData.brands || []).find(b => b.id === id); return b ? b.name : '-'; }
     _brandOptions(selected) {
         return `<option value="" style="background:#0f172a">브랜드 없음</option>` +
-            (mockData.brands || []).map(b => `<option value="${b.id}" style="background:#0f172a" ${b.id === selected ? 'selected' : ''}>${b.name}</option>`).join('');
+            (mockData.brands || []).map(b => `<option value="${b.id}" style="background:#0f172a" ${b.id === selected ? 'selected' : ''}>${this._vesc(b.name)}</option>`).join('');
     }
     closeGlobalModal() { const c = document.getElementById('global-modal-container'); if (c) { c.style.display = 'none'; c.innerHTML = ''; } }
 
@@ -10466,7 +10466,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         return `<nav class="mid-nav category-work-nav${icons ? ' mid-icons' : ''}" aria-label="${esc(p.group.label)} 중분류">${icons ? '' : `<div class="m3-h">${esc(p.group.label)}</div>`}${items.map(x => {
             const on = x === p.cur;
             //  마케팅 6개는 한 화면(sns)의 모드 — 같은 창을 sns 로 두고 모드만 바꾼다
-            const go = x[3] ? `app.switchAppTab('${esc(win)}','${x[0]}');app.setSnsMode('${x[3]}')` : `app.switchAppTab('${esc(win)}','${x[0]}')`;
+            const go = x[3] ? `app.switchAppTab('${this._jsq(win)}','${x[0]}');app.setSnsMode('${x[3]}')` : `app.switchAppTab('${this._jsq(win)}','${x[0]}')`;
             if (icons) return `<button class="m3-s${on ? ' on' : ''}"${on ? ' aria-current="page"' : ''} onclick="${go}" data-tip="${esc(x[1])}" aria-label="${esc(x[1])}"><i class="ph ${x[2]}"></i></button>`;
             return `<button class="m3-s${on ? ' on' : ''}"${on ? ' aria-current="page"' : ''} onclick="${go}"><i class="ph ${x[2]}" style="color:#0a84ff"></i><span>${esc(x[1])}</span></button>`;
         }).join('')}</nav>`;
@@ -12014,7 +12014,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             }
             const img = line.match(/^!\[[^\]]*\]\((.+?)\)\s*$/);
             if (img) return `<span class="nb-ph">
-                <img class="nb-img" src="${esc(this._safeFileUrl(img[1]))}" alt="" onclick="app.showFileModal('${esc(img[1])}','사진')">
+                <img class="nb-img" src="${esc(this._safeFileUrl(img[1]))}" alt="" onclick="app.showFileModal('${this._jsq(img[1])}','사진')">
                 <button class="nb-ph-x" title="사진 지우기" onclick="event.stopPropagation();app.removeNotePhoto(${i})"><i class="ph ph-x"></i></button>
             </span>`;
             if (!line.trim()) return '<div class="nb-sp"></div>';
@@ -12202,7 +12202,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             if (embed) return `<div class="nb-row nb-embed">${this._seasonEmbedHTML(embed[1], embed[2], n)}</div>`;
             const img = line.match(/^!\[[^\]]*\]\((.+?)\)\s*$/);
             if (img) return `<div class="nb-row"><span class="nb-ph">
-                <img class="nb-img" src="${esc(this._safeFileUrl(img[1]))}" alt="" onclick="app.showFileModal('${esc(img[1])}','사진')">
+                <img class="nb-img" src="${esc(this._safeFileUrl(img[1]))}" alt="" onclick="app.showFileModal('${this._jsq(img[1])}','사진')">
                 <button class="nb-ph-x" title="사진 지우기" onclick="event.stopPropagation();app.removeNotePhoto(${i})"><i class="ph ph-x"></i></button>
             </span></div>`;
             const m = line.match(this.NOTE_TODO_RE);
@@ -13450,7 +13450,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${rows.length && rows.every(i => this._itemPicked?.has(i.id)) ? 'checked' : ''} onchange="app.pickItemTableRows(this,this.checked)"></th>
                 ${cols.map(([k, label, cls]) => `<th class="${cls || ''}${srt.k === k ? ' srt' : ''}${(this.itemColF || {})[k] ? ' flt' : ''}"
                     onclick="app.sortItems('${k}')" title="눌러서 줄 세우기 · 깔때기로 거르기">${esc(label)}${srt.k === k ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}<button class="th-f"
-                    onclick="app.openColFilter(event,'${k}','${esc(label)}')" title="${esc(label)} 거르기"><i class="ph${(this.itemColF || {})[k] ? '-fill' : ''} ph-funnel"></i></button></th>`).join('')}<th>연동</th>
+                    onclick="app.openColFilter(event,'${k}','${this._jsq(label)}')" title="${esc(label)} 거르기"><i class="ph${(this.itemColF || {})[k] ? '-fill' : ''} ph-funnel"></i></button></th>`).join('')}<th>연동</th>
             </tr></thead><tbody>${rows.length ? rows.map(row).join('')
                 : `<tr><td colspan="12" class="it-none">${filter.empty || '제품이 없습니다'}</td></tr>`}
                 ${more > 0 ? `<tr><td colspan="12" class="it-none"><button class="mbtn" onclick="app.moreItems()">${more}개 더 보기</button></td></tr>` : ''}
@@ -14236,7 +14236,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
                 ${this.CS_KINDS.map(k => `<button class="${plan.kind === k ? 'btn-primary' : 'btn-secondary'} cs-kind" style="padding:9px 16px;border-radius:10px"
-                    onclick="app.addCSForOrder('${esc(orderNo)}','${k}','${esc(mallKey)}')">${k}</button>`).join('')}
+                    onclick="app.addCSForOrder('${this._jsq(orderNo)}','${k}','${this._jsq(mallKey)}')">${k}</button>`).join('')}
             </div>
             <div style="text-align:right;margin-top:1.3rem">
                 <button onclick="app.closeGlobalModal()" class="btn-secondary" style="padding:8px 16px;border-radius:10px">취소</button>
@@ -15076,7 +15076,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     _mallOptions(selected) {
         return `<option value="" style="background:#0f172a">몰 선택 안 함</option>` +
-            (this.malls || []).map(m => `<option value="${m.mall_key}" style="background:#0f172a" ${m.mall_key === selected ? 'selected' : ''}>${m.label}</option>`).join('');
+            (this.malls || []).map(m => `<option value="${this._vesc(m.mall_key)}" style="background:#0f172a" ${m.mall_key === selected ? 'selected' : ''}>${this._vesc(m.label)}</option>`).join('');
     }
     _oauthUrl(mallKey) { return `${SUPABASE_URL}/functions/v1/cafe24-oauth?mall=${encodeURIComponent(mallKey)}`; }
 
@@ -15628,14 +15628,14 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const detail = multi ? `<tr class="oms-detail" data-for="${this._vesc(this._ordKey(o))}" style="display:none"><td colspan="10" style="padding:2px 10px 12px 42px;background:rgba(var(--tint),0.04)"><div style="display:flex;flex-direction:column;gap:5px;padding:6px 0">${items.map(it => `<div style="display:flex;justify-content:space-between;gap:12px;font-size:0.83rem"><span style="color:var(--text-muted)">${this._vesc(it.product_name || it.variant_code || '상품')}${it.option_name ? ` · ${this._vesc(it.option_name)}` : ''}</span><span style="color:var(--text-main);font-weight:600;white-space:nowrap">${it.quantity || 1}개</span></div>`).join('')}</div></td></tr>` : '';
             return `
             <tr class="ordrow${String(this.orderSel) === this._ordKey(o) ? ' on' : ''}"
-                onclick="app.selectOrder('${this._vesc(this._ordKey(o))}')" style="border-bottom:1px solid var(--card-border)">
+                onclick="app.selectOrder('${this._jsq(this._ordKey(o))}')" style="border-bottom:1px solid var(--card-border)">
                 <td style="padding:10px;text-align:center"><input type="checkbox" class="oms-chk" data-id="${o.order_id}" data-mall="${this._vesc(String(o.mall_key || ''))}" style="accent-color:var(--primary)" onclick="event.stopPropagation()"></td>
                 <td class="ord-no" style="padding:10px;font-family:monospace;font-size:0.82rem">${this._vesc(o.order_id)}
-                    <button class="ord-cs" title="이 주문으로 CS 접수" onclick="event.stopPropagation();app.csFromOrder('${this._vesc(String(o.order_id))}','${this._vesc(String(o.mall_key || ''))}')">CS</button></td>
+                    <button class="ord-cs" title="이 주문으로 CS 접수" onclick="event.stopPropagation();app.csFromOrder('${this._vesc(String(o.order_id))}','${this._jsq(String(o.mall_key || ''))}')">CS</button></td>
                 <td class="ord-brand" title="${this._vesc(oBrand(o))}" style="padding:10px;white-space:nowrap">${oBrand(o) ? this._vesc(oBrand(o)) : '<span style="color:var(--text-muted)">미연결</span>'}</td>
                 <td class="ord-mall" style="padding:10px">${(() => { const _mc = this._mallBrand(o.mall_key)?.brand_color || '#6366f1', _ml = oMall(o); return `<span title="${this._vesc(_ml)}" style="font-size:0.72rem;padding:2px 9px;border-radius:10px;background:${_mc}22;color:var(--text-main);display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:${_mc};flex-shrink:0"></span>${this._vesc(_ml)}</span>`; })()}</td>
                 <td class="ord-date" style="padding:10px;color:var(--text-muted);font-size:0.82rem">${this._orderListDateText(o.order_date) || '-'}${_sc.pre && _sc.si.age != null ? `<div class="sf-age${shipPlan(o, _pt).k === 'late' ? ' sf-late' : ''}" title="주문일부터 오늘까지(출고 전) — 빨간색은 출고 지연(예약 주문은 예약 출고일 기준)">경과 ${ageText(_sc.si.age)}</div>` : ''}</td>
-                <td style="padding:10px">${o.receiver_name || o.buyer_name || '-'}</td>
+                <td style="padding:10px">${this._vesc(o.receiver_name || o.buyer_name || '-')}</td>
                 <td style="padding:10px;font-size:0.88rem">${prodCell}</td>
                 <td style="padding:10px;text-align:center">${this._orderQtySum(o)}</td>
                 <td style="padding:10px;text-align:center">${(() => {
@@ -15667,7 +15667,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <span id="oms-epost-why" class="sf-why">${this._vesc(epostDisabledReason({ checked: 0, filter, busy: !!this._shipBusy }))}</span>
                 <input type="file" id="oms-invoice-file" accept=".csv,text/csv" style="display:none">`)}
             <div class="mp-body">${ost.html}${this._shipRunPanel()}
-            <label class="sales-mobile-work"><span>판매 업무</span><select onchange="app.switchAppTab('${this._vesc(this._renderingWin || '')}',this.value)"><option value="orders" selected>주문·배송</option><option value="cs">교환·반품·CS</option><option value="analysis">고객 분석</option></select></label>
+            <label class="sales-mobile-work"><span>판매 업무</span><select onchange="app.switchAppTab('${this._jsq(this._renderingWin || '')}',this.value)"><option value="orders" selected>주문·배송</option><option value="cs">교환·반품·CS</option><option value="analysis">고객 분석</option></select></label>
             <div class="mp-seg oms-tabrow order-view-tabs" style="margin-bottom:12px">
                 ${tab('target', '배송대상', counts.target)}${tab('shipping', '배송중', counts.shipping)}${tab('done', '완료', counts.done)}${tab('all', '전체', counts.all)}<span class="tip-wrap order-help">${tipHTML('ship_ready', TIPS)}</span>
             </div>${planBar}
@@ -16937,12 +16937,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         c.innerHTML = `
         <div class="glass modal-content fade-in" style="width:90%;max-width:460px;padding:2rem;border-radius:20px">
             <h2 style="margin:0 0 0.5rem;font-size:1.15rem"><i class="ph ph-link"></i> 카페24 품목 매핑</h2>
-            <p style="color:var(--text-muted);margin:0 0 1.2rem;font-size:0.85rem">${it ? it.name : ''} ↔ 카페24 상품/품목</p>
+            <p style="color:var(--text-muted);margin:0 0 1.2rem;font-size:0.85rem">${this._vesc(it ? it.name : '')} ↔ 카페24 상품/품목</p>
             <div style="display:flex;flex-direction:column;gap:12px">
                 <select id="map-mall" class="login-input">${this._mallOptions(map?.mall_key || it?.mall_key || '')}</select>
-                <input id="map-pno" class="login-input" placeholder="카페24 product_no (상품번호)" value="${map?.channel_product_no || ''}">
-                <input id="map-vcode" class="login-input" placeholder="카페24 variant_code (품목코드)" value="${map?.channel_variant_code || ''}">
-                <input id="map-alloc" type="number" class="login-input" placeholder="이 채널 배정 수량 (비우면 전량 배분)" value="${map?.allocated || ''}">
+                <input id="map-pno" class="login-input" placeholder="카페24 product_no (상품번호)" value="${this._vesc(map?.channel_product_no || '')}">
+                <input id="map-vcode" class="login-input" placeholder="카페24 variant_code (품목코드)" value="${this._vesc(map?.channel_variant_code || '')}">
+                <input id="map-alloc" type="number" class="login-input" placeholder="이 채널 배정 수량 (비우면 전량 배분)" value="${this._vesc(map?.allocated || '')}">
                 <p style="color:var(--text-muted);font-size:0.78rem;margin:0">몰·상품번호·품목코드를 입력. <b>배정 수량</b>을 넣으면 그만큼만 이 채널에 뿌려요(오버셀 방지). 비우면 전량. 카페24 관리자 → 상품관리에서 코드 확인.</p>
             </div>
             <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:1.5rem">
@@ -16980,11 +16980,11 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const mallRows = malls.map(m => `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid var(--card-border);border-radius:10px;margin-bottom:8px">
                 <div>
-                    <div style="font-weight:600">${m.label} <span style="font-size:0.72rem;color:var(--text-muted)">${m.cafe24_mall_id || ''}.cafe24.com</span></div>
+                    <div style="font-weight:600">${this._vesc(m.label)} <span style="font-size:0.72rem;color:var(--text-muted)">${this._vesc(m.cafe24_mall_id || '')}.cafe24.com</span></div>
                     <div style="font-size:0.75rem;color:${m.connected ? '#22c55e' : '#f59e0b'}">${m.connected ? '● 연동됨' : '○ 미인증'}</div>
                 </div>
                 <div style="display:flex;gap:6px">
-                    <button class="c24-auth btn-primary" data-key="${m.mall_key}" style="padding:6px 12px;border-radius:8px;font-size:0.78rem">${m.connected ? '재인증' : '인증'}</button>
+                    <button class="c24-auth btn-primary" data-key="${this._vesc(m.mall_key)}" style="padding:6px 12px;border-radius:8px;font-size:0.78rem">${m.connected ? '재인증' : '인증'}</button>
                 </div>
             </div>`).join('') || '<p style="color:var(--text-muted);font-size:0.85rem;margin:0 0 8px">아직 등록된 몰이 없습니다. 아래에서 추가하세요.</p>';
 
@@ -17073,7 +17073,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <div class="page-tree-item ${this.activePageId === p.id ? 'active' : ''}" data-pid="${p.id}"
                      style="display:flex;align-items:center;gap:6px;padding:6px 8px;padding-left:${10 + depth * 14}px;border-radius:8px;cursor:pointer;font-size:0.88rem;${this.activePageId === p.id ? 'background:rgba(99,102,241,0.18)' : ''}">
                     <span>${p.icon || '📄'}</span>
-                    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.title || '제목 없음'}</span>
+                    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this._vesc(p.title || '제목 없음')}</span>
                     <button class="page-add-child" data-pid="${p.id}" title="하위 페이지" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:0.9rem">+</button>
                 </div>
                 ${this._renderPageTree(p.id, depth + 1)}
@@ -17097,14 +17097,14 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <div class="glass" style="flex:1;padding:2rem;border-radius:16px;overflow-y:auto">
                 ${!active ? `<div style="color:var(--text-muted);text-align:center;margin-top:4rem"><i class="ph ph-file-dashed" style="font-size:2.5rem"></i><p>왼쪽에서 페이지를 선택하거나 새로 만드세요.</p></div>` : `
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;gap:1rem">
-                        <input id="page-title" value="${(active.title || '').replace(/"/g, '&quot;')}" style="flex:1;background:none;border:none;color:white;font-size:1.6rem;font-weight:700;outline:none">
+                        <input id="page-title" value="${this._vesc(active.title || '')}" style="flex:1;background:none;border:none;color:white;font-size:1.6rem;font-weight:700;outline:none">
                         <div style="display:flex;gap:8px">
                             <button id="page-toggle-edit" class="btn-secondary" style="padding:6px 14px;border-radius:8px;font-size:0.82rem">${editing ? '미리보기' : '편집'}</button>
                             <button id="page-delete" class="btn-secondary" style="padding:6px 12px;border-radius:8px;font-size:0.82rem;color:#ef4444">삭제</button>
                         </div>
                     </div>
                     ${editing
-                        ? `<textarea id="page-content" style="width:100%;height:calc(100% - 90px);min-height:340px;background:rgba(0,0,0,0.2);border:1px solid var(--card-border);border-radius:12px;color:white;padding:1rem;font-size:0.95rem;line-height:1.7;resize:vertical;outline:none;font-family:inherit" placeholder="# 제목\n마크다운으로 작성하세요. **굵게**, *기울임*, - 목록, \`코드\`">${(active.content || '').replace(/</g, '&lt;')}</textarea>
+                        ? `<textarea id="page-content" style="width:100%;height:calc(100% - 90px);min-height:340px;background:rgba(0,0,0,0.2);border:1px solid var(--card-border);border-radius:12px;color:white;padding:1rem;font-size:0.95rem;line-height:1.7;resize:vertical;outline:none;font-family:inherit" placeholder="# 제목\n마크다운으로 작성하세요. **굵게**, *기울임*, - 목록, \`코드\`">${this._vesc(active.content || '')}</textarea>
                            <p style="color:var(--text-muted);font-size:0.78rem;margin-top:8px">자동 저장됩니다 (편집창 벗어날 때).</p>`
                         : `<div class="page-render" style="line-height:1.8;color:#e2e8f0">${this._mdToHtml(active.content)}</div>`}
                 `}
@@ -17215,11 +17215,11 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         <div class="kanban-dropzone" data-status="${col.id}" style="min-height:60px;display:flex;flex-direction:column;gap:8px">
                             ${cards.map(c => `
                                 <div class="kanban-card" draggable="true" data-id="${c.id}" style="background:var(--card-bg,rgba(var(--tint),0.06));border:1px solid var(--card-border);border-radius:10px;padding:10px;cursor:grab">
-                                    <div style="font-size:0.9rem;font-weight:600;margin-bottom:4px">${c.title}</div>
-                                    ${c.body ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">${c.body}</div>` : ''}
+                                    <div style="font-size:0.9rem;font-weight:600;margin-bottom:4px">${this._vesc(c.title)}</div>
+                                    ${c.body ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">${this._vesc(c.body)}</div>` : ''}
                                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                                         ${c.brand_id ? `<span style="font-size:0.68rem;padding:2px 8px;border-radius:10px;background:rgba(99,102,241,0.2)">${this._brandNameById(c.brand_id)}</span>` : ''}
-                                        ${c.assignee ? `<span style="font-size:0.68rem;color:var(--text-muted)">@${c.assignee}</span>` : ''}
+                                        ${c.assignee ? `<span style="font-size:0.68rem;color:var(--text-muted)">@${this._vesc(c.assignee)}</span>` : ''}
                                         ${c.due_date ? `<span style="font-size:0.68rem;color:var(--text-muted)">📅 ${c.due_date}</span>` : ''}
                                         <button class="kanban-del" data-id="${c.id}" style="margin-left:auto;background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:0.8rem">✕</button>
                                     </div>
@@ -17313,13 +17313,13 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     <tbody>
                         ${rows.map(c => `
                         <tr style="border-bottom:1px solid var(--card-border)">
-                            <td><input class="tbl-edit" data-id="${c.id}" data-f="title" value="${(c.title || '').replace(/"/g, '&quot;')}" style="background:none;border:none;color:white;width:100%;outline:none;font-size:0.9rem"></td>
+                            <td><input class="tbl-edit" data-id="${c.id}" data-f="title" value="${this._vesc(c.title || '')}" style="background:none;border:none;color:white;width:100%;outline:none;font-size:0.9rem"></td>
                             <td>
                                 <select class="tbl-edit" data-id="${c.id}" data-f="status" style="background:rgba(var(--tint),0.05);border:1px solid var(--card-border);border-radius:6px;color:white;padding:4px 8px">
                                     ${Object.entries(statusOpt).map(([k, v]) => `<option value="${k}" style="background:#0f172a" ${c.status === k ? 'selected' : ''}>${v}</option>`).join('')}
                                 </select>
                             </td>
-                            <td><input class="tbl-edit" data-id="${c.id}" data-f="assignee" value="${(c.assignee || '').replace(/"/g, '&quot;')}" placeholder="-" style="background:none;border:none;color:white;width:90px;outline:none;font-size:0.9rem"></td>
+                            <td><input class="tbl-edit" data-id="${c.id}" data-f="assignee" value="${this._vesc(c.assignee || '')}" placeholder="-" style="background:none;border:none;color:white;width:90px;outline:none;font-size:0.9rem"></td>
                             <td><input type="date" class="tbl-edit" data-id="${c.id}" data-f="due_date" value="${c.due_date || ''}" style="background:none;border:none;color:white;outline:none;font-size:0.85rem"></td>
                             <td style="color:var(--text-muted)">${this._brandNameById(c.brand_id)}</td>
                             <td style="text-align:right"><button class="tbl-del btn-secondary" data-id="${c.id}" style="padding:4px 10px;border-radius:8px;font-size:0.78rem">삭제</button></td>
@@ -18359,15 +18359,15 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             if (!q.trim()) { resultsEl.innerHTML = hint; return; }
             const items = this.runGlobalSearch(q);
             if (items.length === 0) {
-                resultsEl.innerHTML = `<div class="search-hint"><i class="ph ph-magnifying-glass"></i> "${q}" 검색 결과가 없습니다.</div>`;
+                resultsEl.innerHTML = `<div class="search-hint"><i class="ph ph-magnifying-glass"></i> "${this._vesc(q)}" 검색 결과가 없습니다.</div>`;
                 return;
             }
             resultsEl.innerHTML = `<div class="search-count">${items.length}건</div>` + items.map(r => `
-                <div class="search-result-item" data-pid="${r.product_id}">
+                <div class="search-result-item" data-pid="${this._vesc(r.product_id)}">
                     <span class="search-kind" style="background:${(kindColor[r.kind] || '#3b82f6')}22; color:${kindColor[r.kind] || '#3b82f6'};"><i class="ph ${r.icon}"></i> ${r.kind}</span>
                     <div class="search-result-body">
-                        <span class="search-result-title ${r.done ? 'done' : ''}">${r.title}</span>
-                        ${r.sub ? `<span class="search-result-sub">${r.sub}</span>` : ''}
+                        <span class="search-result-title ${r.done ? 'done' : ''}">${this._vesc(r.title)}</span>
+                        ${r.sub ? `<span class="search-result-sub">${this._vesc(r.sub)}</span>` : ''}
                     </div>
                     <i class="ph ph-arrow-right search-result-go"></i>
                 </div>
@@ -18403,6 +18403,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     //  거래처 물품 현황 (동대문 공장 등) + 지도(Leaflet)
     // ============================================================
     _vesc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    // onclick="app.f('…')" 안에 넣는 값 — 따옴표를 JS 에서 먼저 막고 HTML 속성용으로 바꾼다
+    _jsq(s){ return this._vesc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/[\r\n\u2028\u2029]/g,' ')); }
+    // 알림·확인창 문구 — <b>, <br> 만 살리고 나머지 태그는 글자로 보인다
+    _msgHTML(s){ return String(s==null?'':s).replace(/<(?!\/?b>|br\s*\/?>)/gi,'&lt;'); }
+    //  링크 주소: javascript:·data:·vbscript: 는 열리지 않게(브라우저는 중간 공백·제어문자를 무시한다)
+    _href(u){ return /^(javascript|data|vbscript):/i.test(String(u==null?'':u).replace(/[\u0000-\u0020]/g,'')) ? '#' : this._vesc(u); }
     _defaultVendorCategories() { return [
         { name: '생산처', color: '#3b82f6', sort_order: 10 },
         { name: '원단', color: '#8b5cf6', sort_order: 20 },
@@ -18903,7 +18909,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         P.n = deck.length;
 
         //  ── 카드 한 장 = 큰 제목 1줄 + 사진 + 핵심 2~3줄 + 큰 숫자 + 작은 출처. 좌우로 넘긴다(스와이프·←→·버튼).
-        const src = url => url ? `<a class="pc-src" href="${esc(url)}" target="_blank" rel="noopener">원문 →</a>` : '';
+        const src = url => url ? `<a class="pc-src" href="${this._href(url)}" target="_blank" rel="noopener">원문 →</a>` : '';
         const stats = st => st.length ? `<div class="pc-stats">${st.map(x => `<div${x.k === '평소 대비' ? ' class="r"' : ''}><b>${esc(x.v)}</b><span>${esc(x.k)}</span></div>`).join('')}</div>` : '';
         const head = c => `<div class="pc-k">${esc(c.kicker)}</div><h2 class="pc-t">${esc(c.title)}</h2>`;
         const card = (c, i) => {
@@ -18923,20 +18929,20 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         <span class="pc-nm">${esc(r.name)} <i>${esc(r.kind)}</i><small>${esc(r.what)}</small></span></li>`).join('')}</ul>
                     ${c.more ? `<p class="pc-more">외 ${c.more}건</p>` : ''}`
                 : c.type === 'rest' ? `${head(c)}
-                    <ul class="pc-rows rest">${c.rows.map(r => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">
+                    <ul class="pc-rows rest">${c.rows.map(r => `<li><a href="${this._href(r.url)}" target="_blank" rel="noopener">
                         <b>${esc(r.name)}</b><span>글 ${r.count}</span></a></li>`).join('')}</ul>
                     ${c.more ? `<p class="pc-more">외 ${c.more}곳</p>` : ''}`
                 : c.type === 'top' ? `${head(c)}
-                    <ol class="pc-rows top">${c.rows.map(r => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">
+                    <ol class="pc-rows top">${c.rows.map(r => `<li><a href="${this._href(r.url)}" target="_blank" rel="noopener">
                         <span class="pc-rk">${r.rank}</span>${this._photo(r.img, 'pc-th') || '<i class="pc-th"></i>'}
                         <span class="pc-tb"><b>${esc(r.name)}</b> <i>${esc(r.tags.join('+'))}</i> <em>${esc(r.slot)}</em>
                         <span class="pc-rx">${esc(r.react)}</span><small>장치(추정) · ${esc(r.why)}</small></span></a></li>`).join('')}</ol>`
                 : c.type === 'issue' ? `${head(c)}
-                    <ol class="pc-rows issue">${c.rows.map(r => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">
-                        <b>${esc(r.title)}</b><small>${r.by}</small></a></li>`).join('')}</ol>`
+                    <ol class="pc-rows issue">${c.rows.map(r => `<li><a href="${this._href(r.url)}" target="_blank" rel="noopener">
+                        <b>${esc(r.title)}</b><small>${esc(r.by)}</small></a></li>`).join('')}</ol>`
                 : c.type === 'ours' ? `${head(c)}
                     <div class="pc-ours">${c.cols.map(col => `<div><div class="pc-oh">${esc(col.label)} <b>${col.count}건</b></div>
-                        ${col.rows.length ? `<ul>${col.rows.map(r => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></li>`).join('')}</ul>`
+                        ${col.rows.length ? `<ul>${col.rows.map(r => `<li><a href="${this._href(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></li>`).join('')}</ul>`
                             : '<p class="pc-none">없습니다</p>'}</div>`).join('')}</div>`
                 : `<div class="pc-mast">오늘 조간 끝</div>
                     ${c.summary ? `<p class="pc-sum">${esc(c.summary)}</p>` : ''}
@@ -19201,7 +19207,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const hot = posts.filter(p => st.spikes.has(p.id)).sort((a, b) => engOf(b) - engOf(a)).slice(0, 3);
         const heart = p => `♥ ${Number((p.meta || {}).likes || 0).toLocaleString('ko-KR')} · 댓글 ${Number((p.meta || {}).comments || 0).toLocaleString('ko-KR')}`;
         const SRC = { naver_blog: '네이버 블로그', naver_cafe: '네이버 카페', naver_news: '네이버 뉴스', google: '구글', google_news: '구글 뉴스', instagram: '인스타그램' };
-        const postLi = p => `<a class="cb-li" href="${esc(p.url || '')}" target="_blank" rel="noopener"><b>${md(p.published_at)}</b>
+        const postLi = p => `<a class="cb-li" href="${this._href(p.url || '')}" target="_blank" rel="noopener"><b>${md(p.published_at)}</b>
             <span>${esc(p.title || '제목 없음')}</span><em>${heart(p)}${st.spikes.has(p.id) ? ' · 튄 글' : ''}</em></a>`;
         return `${head}${unrNote}<div class="m3-page">
             <div class="cb-h"><h2 class="m3-big">${esc(c.name)}</h2><em>@${esc(c.handle)}</em></div>
@@ -19212,14 +19218,14 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <span>최근 글<b>${posts.length}</b></span>
             </div>
             <div class="cb-sec"><h3>오픈 일정<em>앞으로 30일 · 글에서 날짜·시각을 자동으로 뽑음(틀릴 수 있어 원문 확인)</em></h3>
-                ${opens.length ? opens.map(o => `<a class="cb-li cb-open" href="${esc(o.url)}" target="_blank" rel="noopener">
+                ${opens.length ? opens.map(o => `<a class="cb-li cb-open" href="${this._href(o.url)}" target="_blank" rel="noopener">
                     <b>${esc(o.label)}</b><span>${esc(o.title || '')}</span></a>`).join('') : '<div class="cb-none">다가오는 오픈 공지가 없습니다</div>'}</div>
             <div class="cb-sec"><h3>고객 반응<em>좋아요·댓글 수 · 평소(중앙값)의 2배 넘으면 튄 글 · 다른 계정 댓글 내용은 인스타가 주지 않습니다</em></h3>
                 ${hot.length ? hot.map(postLi).join('') : `<div class="cb-none">${st.usual == null ? '글이 적어 평소 반응을 아직 말하기 어렵습니다' : '최근 튄 글은 없습니다'}</div>`}</div>
             <div class="cb-sec"><h3>신규 소식<em>최근 인스타 글</em></h3>
                 ${posts.length ? posts.slice(0, 6).map(postLi).join('') : '<div class="cb-none">모인 글이 없습니다 · 수집이 돌면 채워집니다</div>'}</div>
             <div class="cb-sec"><h3>이슈<em>이름이 들어간 기사·블로그·카페 글</em></h3>
-                ${issues.length ? issues.map(x => `<a class="cb-li" href="${esc(x.url)}" target="_blank" rel="noopener">
+                ${issues.length ? issues.map(x => `<a class="cb-li" href="${this._href(x.url)}" target="_blank" rel="noopener">
                     <b>${x.published_at ? md(x.published_at) : '날짜없음'}</b><span>${esc(x.title || '')}</span>
                     <em>${esc(SRC[x.source] || x.source || '')}</em></a>`).join('')
                   : `<div class="cb-none">${cd.issuesErr ? '기사를 불러오지 못했습니다' : '이름이 든 기사가 아직 없습니다'}</div>`}</div>
@@ -19320,8 +19326,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const statusColor = s => ({ '거래중': '#22c55e', '보류': '#f59e0b', '거래중단': '#94a3b8' })[s] || '#94a3b8';
         const badge = s => `<span class="ct3-badge" style="color:${statusColor(s)};background:${statusColor(s)}18">${esc(s || '거래중')}</span>`;
         const side = (key, label, icon, n, color, editable) => `<div class="m3-s${cur === key ? ' on' : ''}"
-            onclick="app.setContactCat(decodeURIComponent('${encodeURIComponent(key)}'))"
-            ${editable ? `oncontextmenu="app.vendorCategoryMenu(event,decodeURIComponent('${encodeURIComponent(key)}'))" title="우클릭: 이름·순서·삭제"` : ''}>
+            onclick="app.setContactCat(decodeURIComponent('${encodeURIComponent(key).replace(/'/g, '%27')}'))"
+            ${editable ? `oncontextmenu="app.vendorCategoryMenu(event,decodeURIComponent('${encodeURIComponent(key).replace(/'/g, '%27')}'))" title="우클릭: 이름·순서·삭제"` : ''}>
             <i class="ph ${icon}" style="color:${color || '#0a84ff'}"></i><span>${esc(label)}</span><em>${n}</em></div>`;
         const filtered = q || cur !== '전체' || status !== '전체' || this.contactMissOnly || Object.keys((this.tblFilt || {}).contacts || {}).length;
         //  거래중단은 아래 '종료 N곳'으로 접는다 — 상태를 직접 골랐거나 상태 열 필터를 걸면 그대로 보인다(3단 규칙 2)
@@ -19429,8 +19435,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const p = phonesOf(doc);
         const editing = this.contactEdit || this.contactNew;
         const f = (icon, k, v, href, extra = '') => v ? `<div class="m3-f"><i class="ph ${icon}"></i><span class="k">${esc(k)}</span>
-            <span class="v">${href ? `<a href="${esc(href)}" style="color:var(--primary);text-decoration:none">${esc(v)}</a>` : esc(v)}</span>${extra}</div>` : '';
-        const copy = v => `<button class="ct3-copy" title="복사" onclick="event.stopPropagation();app.copyText(decodeURIComponent('${encodeURIComponent(v)}'))"><i class="ph ph-copy"></i></button>`;
+            <span class="v">${href ? `<a href="${this._href(href)}" style="color:var(--primary);text-decoration:none">${esc(v)}</a>` : esc(v)}</span>${extra}</div>` : '';
+        const copy = v => `<button class="ct3-copy" title="복사" onclick="event.stopPropagation();app.copyText(decodeURIComponent('${encodeURIComponent(v).replace(/'/g, '%27')}'))"><i class="ph ph-copy"></i></button>`;
         const tools = `<div class="m3-tools">
                 <button class="ct3-back" onclick="app.closeContact()" title="목록"><i class="ph ph-caret-left"></i></button>
                 ${!editing && p.mobile ? `<a class="mbtn" href="${esc(telHref(p.mobile))}" style="text-decoration:none"><i class="ph ph-device-mobile"></i> 휴대폰</a>` : ''}
@@ -20044,7 +20050,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     <input id="vj-qty" type="number" class="login-input" placeholder="수량">
                 </div>
                 <label style="font-size:0.8rem;color:var(--text-muted)">작업지시서 연결 <span style="color:#ef4444">*필수</span> <span style="color:var(--primary)">(검수 체크리스트 자동생성)</span></label>
-                <select id="vj-pack" class="login-input"><option value="">— 작업지시서를 선택하세요 —</option>${(this._techPacks || []).map(t => `<option value="${t.id}">${this._vesc(t.style_name)}${t.style_no ? ` (${t.style_no})` : ''}${isUploadPack(t) ? ' · 업로드' : ''}</option>`).join('')}</select>
+                <select id="vj-pack" class="login-input"><option value="">— 작업지시서를 선택하세요 —</option>${(this._techPacks || []).map(t => `<option value="${t.id}">${this._vesc(t.style_name)}${t.style_no ? ` (${this._vesc(t.style_no)})` : ''}${isUploadPack(t) ? ' · 업로드' : ''}</option>`).join('')}</select>
                 <label style="font-size:0.8rem;color:var(--text-muted)">공정 구분</label>
                 <select id="vj-type" class="login-input"><option value="">— 고르세요 —</option><option>샘플</option><option>본생산</option><option>리오더</option></select>
                 <label style="font-size:0.8rem;color:var(--text-muted)">마감(스케줄)</label>
@@ -20171,7 +20177,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             <div style="display:flex;gap:6px;margin-bottom:0.7rem;align-items:center">
                 <select id="qc-pack" class="login-input" style="flex:1">
                     <option value="">— 연결 안 됨 (기본 체크리스트) —</option>
-                    ${(this._techPacks || []).map(t => `<option value="${t.id}" ${d.packId === t.id ? 'selected' : ''}>${this._vesc(t.style_name)}${t.style_no ? ` (${t.style_no})` : ''}${isUploadPack(t) ? ' · 업로드' : ''}</option>`).join('')}
+                    ${(this._techPacks || []).map(t => `<option value="${t.id}" ${d.packId === t.id ? 'selected' : ''}>${this._vesc(t.style_name)}${t.style_no ? ` (${this._vesc(t.style_no)})` : ''}${isUploadPack(t) ? ' · 업로드' : ''}</option>`).join('')}
                 </select>
                 ${d.packId ? `<button id="qc-spec-toggle" class="btn-secondary" style="padding:8px 12px;border-radius:9px;white-space:nowrap">${d.showSpec ? '지시서 접기' : '지시서 보기'}</button>` : ''}
             </div>
@@ -20837,7 +20843,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const urls = this._itemMemoText(it).split('\n').map(l => l.match(/^!\[[^\]]*\]\((.+?)\)\s*$/)?.[1]).filter(Boolean);
         if (!urls.length) return '';
         const esc = v => this._vesc(v);
-        return `<div class="dt-photos">${urls.map(u => `<img src="${esc(this._safeFileUrl(u))}" alt="메모 사진" loading="lazy" onclick="app.showFileModal('${esc(u)}','사진')">`).join('')}</div>`;
+        return `<div class="dt-photos">${urls.map(u => `<img src="${esc(this._safeFileUrl(u))}" alt="메모 사진" loading="lazy" onclick="app.showFileModal('${this._jsq(u)}','사진')">`).join('')}</div>`;
     }
     _itemNoJob(it) {
         return it.status === '메인투입' && Array.isArray(this.vendors) && this.vendors.length > 0 && !this._itemJobs(it).length;
@@ -21328,7 +21334,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     ${rows.length && rows.every(i => this._itemPicked?.has(i.id)) ? 'checked' : ''} onchange="app.pickItemTableRows(this,this.checked)"></th>
                 ${cols.map(([k, label]) => `<th class="${srt.k === k ? 'srt' : ''}${cf[k] ? ' flt' : ''}" onclick="app.sortItems('${k}')"
                     title="눌러서 줄 세우기 · 깔때기로 거르기">${esc(label)}${srt.k === k ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}<button class="th-f"
-                    onclick="app.openColFilter(event,'${k}','${esc(label)}')" title="${esc(label)} 거르기"><i class="ph${cf[k] ? '-fill' : ''} ph-funnel"></i></button></th>`).join('')}
+                    onclick="app.openColFilter(event,'${k}','${this._jsq(label)}')" title="${esc(label)} 거르기"><i class="ph${cf[k] ? '-fill' : ''} ph-funnel"></i></button></th>`).join('')}
             </tr></thead><tbody>${rows.length ? rows.map(it => row(it)).join('')
                 : `<tr><td colspan="${n}" class="it-none">${esc(empty || '제품이 없습니다')}</td></tr>`}
                 ${more > 0 ? `<tr><td colspan="${n}" class="it-none"><button class="mbtn" onclick="app.moreItems()">${more}개 더 보기</button></td></tr>` : ''}
@@ -21373,11 +21379,11 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const nm = i => `${i.name || '이름 없는 제품'} · ${this.formatDateToUI(day(i))}`;
             return { title: '생산 요약', sub: `진행 중 ${act.length}개`, body: `
                 ${sec('단계별 수량')}${this.ITEM_STATUSES.filter(st => st !== '출고완료').map(st => [st, act.filter(i => i.status === st).length])
-                    .filter(([, c]) => c).map(([st, c]) => li(st, c + '개', `app.filterItemsBy('status','${encodeURIComponent(st)}')`)).join('') || none('진행 중인 물품 없음')}
+                    .filter(([, c]) => c).map(([st, c]) => li(st, c + '개', `app.filterItemsBy('status','${encodeURIComponent(st).replace(/'/g, '%27')}')`)).join('') || none('진행 중인 물품 없음')}
                 ${sec(`이번 주 출고 ${week.length}`)}${week.slice(0, 6).map(i => li(nm(i), i.status || '', pick(i))).join('') || none('7일 안 출고 없음')}
                 ${sec(`납기 위험 ${late.length + noTrim.length}`)}${late.map(i => li(nm(i), '출고일 지남', pick(i), 'bad')).join('')}${noTrim.map(i => li(nm(i), '부자재 미준비', pick(i), 'warn')).join('') || (late.length || noDay.length ? '' : none('위험 없음'))}
                 ${noDay.length ? sec(`출고일 미정 ${noDay.length}`, `app.filterItemsBy('ship_date','')`) + noDay.slice(0, 6).map(i => li(i.name || '이름 없는 제품', '날짜 없음 — 위험 판단 불가', pick(i), 'warn')).join('') : ''}
-                ${sec('공장별 적체')}${Object.entries(byVen).sort((a, b) => b[1] - a[1]).map(([v, c]) => li(v, c + '개', `app.filterItemsBy('vendor_id','${encodeURIComponent(v === '생산처 미정' ? '' : v)}')`)).join('') || none('없음')}` };
+                ${sec('공장별 적체')}${Object.entries(byVen).sort((a, b) => b[1] - a[1]).map(([v, c]) => li(v, c + '개', `app.filterItemsBy('vendor_id','${encodeURIComponent(v === '생산처 미정' ? '' : v).replace(/'/g, '%27')}')`)).join('') || none('없음')}` };
         }
         const dshort = d => d ? this.formatDateToUI(String(d).slice(0, 10)) : '';
         if (view === 'vendors') {
@@ -21395,7 +21401,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 ${noDue.length ? sec(`납기 미정 ${noDue.length}`, `app.venDueFilter('nodue')`) + noDue.slice(0, 6).map(j => li(jl(j), '날짜 없음', `app.selectVendor('${j._v.id}')`, 'warn')).join('') : ''}
                 ${sec(`7일 안 납기 ${soon.length}`)}${soon.slice(0, 6).map(j => li(jl(j), dshort(due(j)), `app.selectVendor('${j._v.id}')`)).join('') || none('7일 안 납기 없음')}
                 ${sec('일 많은 생산처')}${busy.slice(0, 6).map(([v, n]) => li(v.name || '', n + '건', `app.selectVendor('${v.id}')`)).join('') || none('진행 작업 없음')}
-                ${sec('분류별')}${Object.entries(byCat).map(([c, n]) => li(c, n + '곳', `app.navPick('vendors','cat','${esc(c).replace(/'/g, '&#39;')}')`)).join('') || none('없음')}` };
+                ${sec('분류별')}${Object.entries(byCat).map(([c, n]) => li(c, n + '곳', `app.navPick('vendors','cat','${this._jsq(c)}')`)).join('') || none('없음')}` };
         }
         if (view === 'tech_packs' || view === 'sample_maker') {
             const tps = [...(this._techPacks || [])].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -21406,7 +21412,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             return { title: view === 'sample_maker' ? '작업지시서 작성' : '작업지시서 요약', sub: `작업지시서 ${tps.length}건 · 제작 ${tps.length - up} · 업로드 ${up}`, body: `
                 ${view === 'sample_maker' ? `${sec('하는 일')}<div class="dt-memo">가운데에서 옷 종류·색·치수를 고르면 도식화와 작업지시서가 같이 바뀝니다. [작업지시서 저장]을 누르면 작업지시서 목록에 들어갑니다.</div>` : ''}
                 ${sec('최근 작업지시서')}${recent}
-                ${sec('브랜드별')}${Object.entries(byBrand).sort((a, b) => b[1] - a[1]).map(([b, n]) => li(b, n + '건', view === 'tech_packs' ? `app.filterTblBy('tech_packs','brand','${encodeURIComponent(b)}')` : '')).join('') || none('없음')}` };
+                ${sec('브랜드별')}${Object.entries(byBrand).sort((a, b) => b[1] - a[1]).map(([b, n]) => li(b, n + '건', view === 'tech_packs' ? `app.filterTblBy('tech_packs','brand','${encodeURIComponent(b).replace(/'/g, '%27')}')` : '')).join('') || none('없음')}` };
         }
         if (view === 'quotes') {
             const qs = this.quotes || [];
@@ -21761,8 +21767,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const cell = (brand, ch) => {
             const mall = mallFor(brand, ch.key);
             if (ch.key === 'cafe24') {
-                if (mall && mall.connected) return `<div style="display:inline-flex;flex-direction:column;gap:3px;align-items:center">${factBadge(mall)}<button class="integ-auth" data-key="${mall.mall_key}" style="font-size:0.68rem;padding:2px 8px;border-radius:7px;border:1px solid var(--card-border);background:transparent;color:var(--text-muted);cursor:pointer;margin-top:3px">재인증</button></div>`;
-                if (mall) return `<div style="display:inline-flex;flex-direction:column;gap:5px;align-items:center"><span style="font-size:0.72rem;font-weight:700;color:#f59e0b">○ 미인증</span><button class="integ-auth btn-primary" data-key="${mall.mall_key}" style="font-size:0.7rem;padding:3px 10px;border-radius:7px">인증</button>${reqHint('cafe24')}</div>`;
+                if (mall && mall.connected) return `<div style="display:inline-flex;flex-direction:column;gap:3px;align-items:center">${factBadge(mall)}<button class="integ-auth" data-key="${this._vesc(mall.mall_key)}" style="font-size:0.68rem;padding:2px 8px;border-radius:7px;border:1px solid var(--card-border);background:transparent;color:var(--text-muted);cursor:pointer;margin-top:3px">재인증</button></div>`;
+                if (mall) return `<div style="display:inline-flex;flex-direction:column;gap:5px;align-items:center"><span style="font-size:0.72rem;font-weight:700;color:#f59e0b">○ 미인증</span><button class="integ-auth btn-primary" data-key="${this._vesc(mall.mall_key)}" style="font-size:0.7rem;padding:3px 10px;border-radius:7px">인증</button>${reqHint('cafe24')}</div>`;
                 return `<div style="display:inline-flex;flex-direction:column;align-items:center"><button class="integ-channel-connect" data-brand="${brand.id}" data-channel="cafe24" style="font-size:0.74rem;padding:5px 11px;border-radius:8px;border:1px dashed rgba(148,163,184,0.5);background:transparent;color:var(--primary);cursor:pointer;font-weight:600"><i class="ph ph-plus"></i> 연동</button>${reqHint('cafe24')}</div>`;
             }
             const connection = (this.channelConnections || []).find(x => x.brand_id === brand.id && x.channel === ch.key);
@@ -22998,8 +23004,8 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
 
                     if (filtered.length > 0) {
                         mentionList.innerHTML = filtered.map(c => `
-                            <div class="mention-item" data-id="${c.id}" data-name="${c.name}" style="padding: 8px 12px; cursor: pointer; border-bottom: 1px solid rgba(var(--tint),0.05); font-size: 0.85rem;" onmouseover="this.style.background='rgba(37,99,235,0.2)'" onmouseout="this.style.background='transparent'">
-                                <strong>${c.name}</strong> <span style="font-size: 0.7rem; color: var(--text-muted);">(${c.role === 'MASTER' ? '마스터' : '운영진'})</span>
+                            <div class="mention-item" data-id="${c.id}" data-name="${this._vesc(c.name)}" style="padding: 8px 12px; cursor: pointer; border-bottom: 1px solid rgba(var(--tint),0.05); font-size: 0.85rem;" onmouseover="this.style.background='rgba(37,99,235,0.2)'" onmouseout="this.style.background='transparent'">
+                                <strong>${this._vesc(c.name)}</strong> <span style="font-size: 0.7rem; color: var(--text-muted);">(${c.role === 'MASTER' ? '마스터' : '운영진'})</span>
                             </div>
                         `).join('');
                         mentionList.style.display = 'block';
@@ -23273,7 +23279,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             ${brands.map(b => `
                 <label class="perm-chip" style="display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:9px; background:rgba(var(--tint),0.05); border:1px solid var(--card-border); cursor:pointer; font-size:12px;">
                     <input type="checkbox" class="perm-brand-check" value="${b.id}" ${sel.has(b.id)?'checked':''} style="accent-color: var(--accent, #6c8cff);">
-                    ${b.name}
+                    ${this._vesc(b.name)}
                 </label>`).join('')}
         </div>`;
     }

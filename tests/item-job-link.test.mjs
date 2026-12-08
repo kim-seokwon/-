@@ -17,7 +17,7 @@ test('작업 줄은 생산처 id 를 갖고 눌러서 생산 현황을 연다', 
 });
 
 test('메모의 사진 줄만 미리보기로', () => {
-  const t = new T(); t._vesc = String; t._safeFileUrl = u => 'signed:' + u;
+  const t = new T(); t._vesc = String; t._jsq = String; t._safeFileUrl = u => 'signed:' + u;
   t._itemMemoText = () => '원단 확인\n![사진](a/b.jpg)\n[ ] 할 일';
   const h = t._itemPhotoStrip({ id: 1 });
   assert.equal((h.match(/<img /g) || []).length, 1); assert.ok(h.includes('signed:a/b.jpg'));

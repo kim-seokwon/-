@@ -277,7 +277,7 @@ export function configForType(prev, typeId) {
 // 절개선: 여러 점을 지나는 자유곡선 [{id, pts:[{x,y}...], style:'stitch'|'seam'}]
 export function newCutline(id) { return { id, pts: [{ x: 200, y: 120 }, { x: 200, y: 410 }], style: 'stitch' }; }
 export function newPoint(id) { return { id, fx: 450, fy: 285, label: '포인트' }; }
-function _smEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+function _smEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 // 점들을 지나는 매끄러운 path (Catmull-Rom → 베지어). 2점이면 직선.
 function smoothPath(pts) {
   if (!pts || pts.length < 2) return '';
@@ -1003,7 +1003,7 @@ function renderPlacements(cfg, anchors, mode, line, sx, interactive) {
       const r = size / 2; halfH = r;
       if (p.dataUrl && !flat) {
         b += `<clipPath id="smclip-${p.id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`;
-        b += `<image href="${p.dataUrl}" x="${cx - r}" y="${cy - r}" width="${r * 2}" height="${r * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#smclip-${p.id})"/>`;
+        b += `<image href="${_smEsc(p.dataUrl)}" x="${cx - r}" y="${cy - r}" width="${r * 2}" height="${r * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#smclip-${p.id})"/>`;
         b += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${line}" stroke-width="1.2"/>`;
       } else {
         b += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${flat ? '#fff' : 'rgba(0,0,0,0.06)'}" stroke="${line}" stroke-width="1.2" ${flat ? 'stroke-dasharray="3 2"' : ''}/>`;
@@ -1016,7 +1016,7 @@ function renderPlacements(cfg, anchors, mode, line, sx, interactive) {
     } else {
       const w = size, h = size * (p.kind === 'print' ? 0.85 : 0.7), x = cx - w / 2, y = cy - h / 2; halfH = h / 2;
       if (p.dataUrl && !flat) {
-        b += `<image href="${p.dataUrl}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`;
+        b += `<image href="${_smEsc(p.dataUrl)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`;
       } else {
         const dash = flat ? 'stroke-dasharray="4 3"' : '';
         const bg = flat ? '#fff' : 'rgba(0,0,0,0.06)';
@@ -1418,7 +1418,7 @@ export function techPackSummaryHTML(cfg) {
       <div>
         <div class="sm-tp-title">작업지시서 <span class="sm-tp-sub">TECH PACK</span></div>
         <div class="sm-tp-meta">
-          <span><b>스타일</b> ${cfg.styleName || '-'} ${cfg.styleNo ? `(${cfg.styleNo})` : ''}</span>
+          <span><b>스타일</b> ${_smEsc(cfg.styleName || '-')} ${cfg.styleNo ? `(${_smEsc(cfg.styleNo)})` : ''}</span>
           <span><b>품목</b> ${def.label}</span>
           <span><b>사이즈</b> ${cfg.size || '-'}</span>
         </div>
@@ -1431,8 +1431,8 @@ export function techPackSummaryHTML(cfg) {
     <div class="sm-tp-grid">
       <div class="sm-tp-block">
         <h4>색상 / 원단</h4>
-        <div class="sm-tp-color"><span class="sm-tp-swatch" style="background:${c.hex}"></span>${c.name} <code>${c.hex}</code></div>
-        <div class="sm-tp-note">원단: ${cfg.fabric || '미지정'} · 부자재 견본 별첨</div>
+        <div class="sm-tp-color"><span class="sm-tp-swatch" style="background:${c.hex}"></span>${_smEsc(c.name)} <code>${c.hex}</code></div>
+        <div class="sm-tp-note">원단: ${_smEsc(cfg.fabric || '미지정')} · 부자재 견본 별첨</div>
       </div>
       <div class="sm-tp-block">
         <h4>디테일 / 부자재 (${details.length})</h4>
@@ -1448,7 +1448,7 @@ export function techPackSummaryHTML(cfg) {
       </div>
       ${(cfg.references || []).length ? `<div class="sm-tp-block sm-tp-block-wide">
         <h4>레퍼런스 사진 (${cfg.references.length})</h4>
-        <div class="sm-tp-refs">${cfg.references.map(r => `<figure class="sm-tp-ref"><img src="${r.dataUrl}" alt="">${r.note ? `<figcaption>${_smEsc(r.note)}</figcaption>` : ''}</figure>`).join('')}</div>
+        <div class="sm-tp-refs">${cfg.references.map(r => `<figure class="sm-tp-ref"><img src="${_smEsc(r.dataUrl)}" alt="">${r.note ? `<figcaption>${_smEsc(r.note)}</figcaption>` : ''}</figure>`).join('')}</div>
       </div>` : ''}
     </div>`;
 }
@@ -1508,7 +1508,8 @@ export function buildTechPackPrintHTML(cfg0, meta0) {
   const SPe = tpSafeCfg(SP.sp);   // 화면에 바로 찍는 사양 글자는 이스케이프본으로
   const def = garmentDef(cfg.type);
   const c = cfg.color || { name: '-', hex: '#ccc' };
-  const flat = garmentFlatSVG(cfg);
+  //  도식화의 포인트 글자는 그리는 쪽(_smEsc)이 이스케이프하므로 원문을 넘긴다
+  const flat = garmentFlatSVG({ ...cfg, points: (cfg.points || []).map((p, i) => ({ ...p, label: cfg0.points[i].label })) });
   const grade = gradedSizes(cfg);
   const mats = materialsList(cfg);
   const details = selectedDetailLabels(cfg);
@@ -1701,7 +1702,7 @@ export function renderSampleMaker(cfg) {
     </button>`).join('');
 
   const colorBtns = SAMPLE_COLORS.map(c => `
-    <button class="sm-color ${cfg.color && c.hex === cfg.color.hex ? 'active' : ''}" data-hex="${c.hex}" data-name="${c.name}" title="${c.name}">
+    <button class="sm-color ${cfg.color && c.hex === cfg.color.hex ? 'active' : ''}" data-hex="${c.hex}" data-name="${_smEsc(c.name)}" title="${_smEsc(c.name)}">
       <span style="background:${c.hex}"></span>
     </button>`).join('');
 
@@ -1744,7 +1745,7 @@ export function renderSampleMaker(cfg) {
       </div>
       ${meta.file ? `
       <div class="sm-pl-file">
-        ${p.dataUrl ? `<img src="${p.dataUrl}" class="sm-pl-thumb" alt="">` : '<span class="sm-pl-noimg">이미지 없음</span>'}
+        ${p.dataUrl ? `<img src="${_smEsc(p.dataUrl)}" class="sm-pl-thumb" alt="">` : '<span class="sm-pl-noimg">이미지 없음</span>'}
         <label class="sm-pl-upload"><i class="ph ph-upload-simple"></i> ${p.dataUrl ? '변경' : '파일 선택'}
           <input type="file" accept="image/*" class="sm-pl-input" data-id="${p.id}" hidden>
         </label>
@@ -1768,7 +1769,7 @@ export function renderSampleMaker(cfg) {
 
   const refRows = (cfg.references || []).map(r => `<div class="sm-pl-row" data-id="${r.id}">
       <div class="sm-pl-head"><span class="sm-pl-kind"><i class="ph ph-image"></i> 레퍼런스</span><button class="sm-ref-del" data-id="${r.id}" title="삭제"><i class="ph ph-trash"></i></button></div>
-      <div class="sm-pl-file"><img src="${r.dataUrl}" class="sm-pl-thumb" alt=""></div>
+      <div class="sm-pl-file"><img src="${_smEsc(r.dataUrl)}" class="sm-pl-thumb" alt=""></div>
       <input type="text" class="sm-ref-note" data-id="${r.id}" placeholder="메모 (예: 이런 느낌 절개)" value="${_smEsc(r.note || '').replace(/"/g, '&quot;')}">
     </div>`).join('');
 
@@ -1778,9 +1779,9 @@ export function renderSampleMaker(cfg) {
       <aside class="sm-controls glass">
         <div class="sm-group">
           <h4>① 기본 정보</h4>
-          <div class="sm-field"><label>스타일명</label><input type="text" id="sm-styleName" placeholder="예: 베이직 데일리 티" value="${cfg.styleName || ''}"></div>
+          <div class="sm-field"><label>스타일명</label><input type="text" id="sm-styleName" placeholder="예: 베이직 데일리 티" value="${_smEsc(cfg.styleName || '')}"></div>
           <div class="sm-field-row">
-            <div class="sm-field"><label>품번</label><input type="text" id="sm-styleNo" placeholder="HM-2026-001" value="${cfg.styleNo || ''}"></div>
+            <div class="sm-field"><label>품번</label><input type="text" id="sm-styleNo" placeholder="HM-2026-001" value="${_smEsc(cfg.styleNo || '')}"></div>
             <div class="sm-field"><label>사이즈</label><input type="text" id="sm-size" value="${cfg.size || ''}"></div>
           </div>
         </div>
@@ -1828,8 +1829,8 @@ export function renderSampleMaker(cfg) {
 
         <div class="sm-group">
           <h4>⑨ 원단 / 비고</h4>
-          <div class="sm-field"><label>원단</label><input type="text" id="sm-fabric" placeholder="면 100% / 폴리혼방 등" value="${cfg.fabric || ''}"></div>
-          <textarea id="sm-note" rows="3" placeholder="특이사항(봉제 지시·라벨·부자재는 ⑩ 생산 사양에)">${cfg.note || ''}</textarea>
+          <div class="sm-field"><label>원단</label><input type="text" id="sm-fabric" placeholder="면 100% / 폴리혼방 등" value="${_smEsc(cfg.fabric || '')}"></div>
+          <textarea id="sm-note" rows="3" placeholder="특이사항(봉제 지시·라벨·부자재는 ⑩ 생산 사양에)">${_smEsc(cfg.note || '')}</textarea>
         </div>
 
         <div class="sm-group" id="sm-spec-group">

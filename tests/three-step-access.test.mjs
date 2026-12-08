@@ -18,7 +18,7 @@ const method = name => { const a = body(name), b = src.indexOf('\n    }\n', a) +
     return eval('(' + src.slice(a, b).trim().replace(new RegExp(`^${name}\\(`), `function ${name}(`) + ')'); };
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const mk = (over = {}) => {
-    const t = { MAC_SIDE_GROUPS: field('MAC_SIDE_GROUPS'), MID_ALIAS: field('MID_ALIAS'), snsMode: 'dashboard', _renderingWin: 'w1', _vesc: esc,
+    const t = { MAC_SIDE_GROUPS: field('MAC_SIDE_GROUPS'), MID_ALIAS: field('MID_ALIAS'), snsMode: 'dashboard', _renderingWin: 'w1', _vesc: esc, _jsq: esc,
         _sideOk: () => true, _macTitle: v => `옛:${v}`, ...over };
     for (const n of ['_midPlace', '_macWinTitle', '_midNav']) t[n] = method(n).bind(t);
     return t;

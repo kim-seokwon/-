@@ -16,6 +16,7 @@ const mkApp = (items) => {
     const t = {
         pItems: items, vendors: [], _techPacks: [], itemSort: { k: '', dir: 1 }, itemColF: {}, saves: [], renders: 0,
         ITEM_SC: {}, ITEM_DATE_LABEL: { ship_date: '출고예정일', open_date: '오픈예정일' }, ITEM_STATUSES: ['샘플', '생산중', '출고완료'],
+        _jsq: s => String(s ?? ''),
         _vesc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
         _seasons: () => [], _saleParts: () => null, _itemSold: () => null, _itemPhotos: () => [], _brandNameById: () => '-',
         _itemLabel: i => i.name, _itemIssues: () => [], requestRender() { this.renders++; }, showToast() {},
