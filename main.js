@@ -991,6 +991,8 @@ class BhasApp {
         const raw = String(value || '').trim();
         if (!raw) return '';
         if (this._isOfs(raw)) return this._ofsUrl(raw);
+        //  bhas 옛 공개 주소 — 서명 URL 만 내보낸다. 아직이거나 실패면 안내 그림(공개 주소로 돌아가지 않는다)
+        if (this._bhasPath(raw)) return this._ofsUrl(raw) || this._bhasHold(raw, this._ofsCache?.get(raw)?.exp > Date.now());
         if (/^data:(image\/(?:png|jpe?g|gif|webp|svg\+xml)|application\/pdf)[;,]/i.test(raw)) return raw;
         if (/^blob:/i.test(raw)) return raw;
         try {
@@ -1002,6 +1004,28 @@ class BhasApp {
     //  서명 URL 은 만료되므로 저장하지 않는다. 옛 bhas 공개 URL(http)은 그대로 읽는다.
     //  허용 문자만(글자·숫자·._-/%) — 따옴표·괄호·공백·'..' 는 참조로 인정하지 않는다(onclick 문자열 깨짐·경로 탈출 방지)
     _isOfs(v) { const s = String(v || '').trim(); return /^ofs:org\/[0-9a-f-]{36}\/[\p{L}\p{N}._\-\/%]+$/iu.test(s) && !s.includes('..') && !s.includes('//'); }
+    //  DB 에 저장된 bhas 공개 URL → 버킷 안 경로. 우리 프로젝트 주소만 인정한다. 저장값은 바꾸지 않는다.
+    _bhasPath(v) {
+        const s = String(v || '').trim(), base = `${SUPABASE_URL}/storage/v1/object/public/bhas/`;
+        if (!s.startsWith(base)) return '';
+        try { const p = decodeURIComponent(s.slice(base.length).split(/[?#]/)[0]); return p.includes('..') || p.startsWith('/') ? '' : p; } catch (_e) { return ''; }
+    }
+    //  bhas 는 서명이 끝나면 화면을 통째로 다시 그리지 않고 주소만 갈아 끼운다(메모 입력·한글 조합이 안 끊기게)
+    //  서명 전·실패 때 자리에 넣는 안내 그림. 뒤의 #bhas= 가 나중에 이 자리를 찾는 표시
+    _bhasHold(raw, failed) {
+        const t = failed ? '파일을 열 수 없습니다' : '불러오는 중';
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180"><rect width="240" height="180" fill="#f1f1f1"/><text x="120" y="95" font-size="14" text-anchor="middle" fill="#777">${t}</text></svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}#bhas=${encodeURIComponent(raw)}`;
+    }
+
+    _bhasSwap(pairs) {
+        try {
+            document.querySelectorAll('img[src], iframe[src], a[href]').forEach(el => {
+                const k = el.tagName === 'A' ? 'href' : 'src', u = pairs.get(el.getAttribute(k));
+                if (u) el.setAttribute(k, u);
+            });
+        } catch (_e) { /* 화면 없음(시험) */ }
+    }
     //  캐시에 살아 있는 서명 URL 을 돌려준다. 없으면 '' 를 돌려주고 서명을 걸어 둔다 → 서명되면 다시 그린다.
     _ofsUrl(ref) {
         //  계정이 바뀌면 앞 계정이 서명한 URL 을 쓰지 않는다(로그아웃은 _ofsReset)
@@ -1030,22 +1054,41 @@ class BhasApp {
         if (!refs.length || !this.supabase?.storage) return Promise.resolve(0);
         const job = (async () => {
             await null;   // 아래 pend.set 이 먼저 끝나게(동기 예외에도 finally 가 job 을 본다)
-            let ok = 0;
+            //  버킷별로 묶어 서명한다 — 한쪽이 실패해도 다른 쪽은 그대로
+            const sign = async (bucket, list, pathOf) => {
+                const got = new Map();
+                if (!list.length) return got;
+                try {
+                    const { data, error } = await this.supabase.storage.from(bucket).createSignedUrls(list.map(pathOf), 3600);
+                    if (gen !== this._ofsGen) return got;
+                    const now = Date.now();
+                    list.forEach((r, i) => {
+                        const u = !error && data?.[i]?.signedUrl;
+                        //  실패도 1분 기억 — 다시 그릴 때마다 서명 요청이 몰리지 않게
+                        this._ofsCache.set(r, u ? { url: u, exp: now + 50 * 60e3 } : { url: '', exp: now + 60e3 });
+                        if (u) got.set(r, u);
+                    });
+                } catch (_e) {
+                    if (gen === this._ofsGen) list.forEach(r => this._ofsCache.set(r, { url: '', exp: Date.now() + 60e3 }));
+                }
+                return got;
+            };
+            let org, pub;
             try {
-                const { data, error } = await this.supabase.storage.from('org_files').createSignedUrls(refs.map(r => r.slice(4)), 3600);
-                if (gen !== this._ofsGen) return 0;
-                const now = Date.now();
-                refs.forEach((r, i) => {
-                    const u = !error && data?.[i]?.signedUrl;
-                    //  실패도 1분 기억 — 다시 그릴 때마다 서명 요청이 몰리지 않게
-                    this._ofsCache.set(r, u ? { url: u, exp: now + 50 * 60e3 } : { url: '', exp: now + 60e3 });
-                    if (u) ok++;
-                });
-            } catch (_e) {
-                if (gen === this._ofsGen) refs.forEach(r => this._ofsCache.set(r, { url: '', exp: Date.now() + 60e3 }));
+                [org, pub] = await Promise.all([
+                    sign('org_files', refs.filter(r => this._isOfs(r)), r => r.slice(4)),
+                    sign('bhas', refs.filter(r => !this._isOfs(r)), r => this._bhasPath(r)),
+                ]);
             } finally { refs.forEach(r => { if (pend.get(r) === job) pend.delete(r); }); }
-            if (ok && gen === this._ofsGen) this.requestRender?.();
-            return ok;
+            if (gen !== this._ofsGen) return 0;
+            const bh = refs.filter(r => !this._isOfs(r)), lost = bh.filter(r => !pub.has(r));
+            if (bh.length) this._bhasSwap(new Map(bh.flatMap(r => {
+                const to = pub.get(r) || this._bhasHold(r, true);
+                return [[this._bhasHold(r, false), to], [this._bhasHold(r, true), to]];
+            })));
+            if (lost.length) this.showToast?.(`파일 ${lost.length}개를 열 수 없습니다`);
+            if (org.size) this.requestRender?.();
+            return org.size + pub.size;
         })();
         refs.forEach(r => pend.set(r, job));
         return job;
@@ -1054,9 +1097,9 @@ class BhasApp {
     //  기다리는 사이 계정이 바뀌면(세대 변경) 새 세대로 다시 서명한다(최대 3번).
     async _fileUrlNow(value) {
         const raw = String(value || '').trim();
-        if (!this._isOfs(raw)) return this._safeFileUrl(raw);
+        if (!this._bhasPath(raw) && !this._isOfs(raw)) return this._safeFileUrl(raw);
         for (let i = 0; i < 3; i++) {
-            const u = this._safeFileUrl(raw);   // 계정 확인·캐시 조회·서명 예약
+            const u = this._ofsUrl(raw);   // 계정 확인·캐시 조회·서명 예약
             if (u) return u;
             const c = this._ofsCache?.get(raw);
             if (c && c.exp > Date.now()) return '';   // 거절을 기억 중
@@ -1065,11 +1108,21 @@ class BhasApp {
         }
         return '';
     }
+
+    //  새 창 열기 링크 — 클릭 순간 빈 창을 잡고, 서명이 끝나면 그 창을 보낸다
+    async openSignedFile(value) {
+        const w = window.open('', '_blank');
+        if (w) w.opener = null;
+        const url = await this._fileUrlNow(value);
+        if (!url) { w?.close(); this.showToast('파일을 열 수 없습니다'); return; }
+        if (w) w.location.href = url; else window.open(url, '_blank', 'noopener');
+    }
     showFileModal(url, name = '파일 미리보기') {
         const container = document.getElementById('global-modal-container');
         if (!container) return;
-        if (this._isOfs(url) && !this._safeFileUrl(url)) {
-            this._fileUrlNow(url).then(u => u ? this.showFileModal(url, name) : this.showToast('파일을 열 권한이 없거나 찾지 못했습니다'));
+        //  서명이 필요한 주소(org_files·bhas)는 서명 URL 을 받은 뒤에 연다. 못 받으면 열지 않는다
+        if ((this._isOfs(url) || this._bhasPath(url)) && !this._ofsUrl(url)) {
+            this._fileUrlNow(url).then(u => u ? this.showFileModal(url, name) : this.showToast('파일을 열 권한이 없거나 찾을 수 없습니다'));
             return;
         }
         const safeUrl = this._safeFileUrl(url);
@@ -6705,7 +6758,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         </div>
                         ${(() => {
                             //  ㉒ 미리보기·내려받기·공유·접근 — 되는지/안 되는지와 이유
-                            const a = docActions(d, { isImg, isPdf: u => /\.pdf(?:$|[?#])/i.test(u || ''), isPrivate: u => !!this._isOfs(u) });
+                            const a = docActions(d, { isImg, isPdf: u => /\.pdf(?:$|[?#])/i.test(u || ''), isPrivate: u => !!(this._isOfs(u) || this._bhasPath(u)) });
                             const bn = (brandOfD(d) || {}).n;
                             const acc = docAccess(d, mockData.companies || [], brandUserGroups(mockData.companies || [], mockData.brands || []), bn);
                             return `<div class="fd-pm fd-acc">
@@ -6904,7 +6957,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                                                     <span style="font-size: 0.9rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${this._vesc(doc.name)}</span>
                                                 </div>
                                                 <div style="display: flex; gap: 8px; align-items: center;">
-                                                    <a href="${this._vesc(this._safeFileUrl(doc.url) || '#')}" target="_blank" rel="noopener noreferrer" style="padding: 4px 8px; border-radius: 6px; background: rgba(37,99,235,0.1); color: var(--primary); font-size: 0.75rem; text-decoration: none;" onmouseover="this.style.background='rgba(37,99,235,0.2)'" onmouseout="this.style.background='rgba(37,99,235,0.1)'">열기</a>
+                                                    <a ${this._isOfs(doc.url) || this._bhasPath(doc.url) ? `href="#" data-file="${this._vesc(doc.url)}" onclick="app.openSignedFile(this.dataset.file); return false;"` : `href="${this._vesc(this._safeFileUrl(doc.url) || '#')}" target="_blank" rel="noopener noreferrer"`} style="padding: 4px 8px; border-radius: 6px; background: rgba(37,99,235,0.1); color: var(--primary); font-size: 0.75rem; text-decoration: none;" onmouseover="this.style.background='rgba(37,99,235,0.2)'" onmouseout="this.style.background='rgba(37,99,235,0.1)'">열기</a>
                                                     ${this.canDelete(doc) ? `<button onclick="app.handleDelete(event, 'document', '${doc.id}', '${product.id}')" style="width: 20px; height: 20px; border-radius: 4px; background: rgba(var(--tint),0.05); border: 1px solid rgba(var(--tint),0.1); color: var(--text-muted); font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s;" onmouseover="this.style.background='rgba(239,68,68,0.8)'; this.style.color='white'; this.style.borderColor='rgba(239,68,68,1)'" onmouseout="this.style.background='rgba(var(--tint),0.05)'; this.style.color='var(--text-muted)'; this.style.borderColor='rgba(var(--tint),0.1)'"><i class="ph ph-x"></i></button>` : ''}
                                                 </div>
                                             </div>
@@ -14529,7 +14582,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     docMenuAt(ev, idx) {
         const d = (this._docVisible || [])[idx]; if (!d) return;
         //  비공개 파일(ofs:)은 서명 URL 이 1시간 뒤 만료된다 — 복사 안내에 적는다
-        const ofs = this._isOfs(d.url), url = ofs || this._safeFileUrl(d.url);
+        const ofs = this._isOfs(d.url) || !!this._bhasPath(d.url), url = ofs || this._safeFileUrl(d.url);
         this.ctxMenu(ev, [
             { t: '열기', icon: 'ph-arrow-square-out', run: () => this._openDoc(d) },
             { t: '이름 바꾸기', icon: 'ph-textbox', run: () => this.renameDoc(d.id, d.name) },

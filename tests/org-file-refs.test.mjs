@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 globalThis.location ??= { origin: 'https://app.test' };
+globalThis.SUPABASE_URL = 'https://p.supabase.co';
 const src = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
 const method = (name) => {
     const re = new RegExp(`\\n    (async )?${name}\\(`);
@@ -26,7 +27,7 @@ const mk = (opt = {}) => {
             getPublicUrl: path => ({ data: { publicUrl: `https://x.supabase.co/storage/v1/object/public/${bucket}/${path}` } }),
         }) },
     };
-    for (const f of ['_safeFileUrl', '_isOfs', '_ofsUrl', '_ofsReset', '_ofsFlush', '_fileUrlNow']) t[f] = method(f);
+    for (const f of ['_safeFileUrl', '_isOfs', '_ofsUrl', '_ofsReset', '_ofsFlush', '_fileUrlNow', '_bhasPath', '_bhasSwap', '_bhasHold']) t[f] = method(f);
     return { t, log };
 };
 
