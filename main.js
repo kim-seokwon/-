@@ -1555,6 +1555,7 @@ class BhasApp {
                     break;
             }
         } catch (e) {
+            console.error('[render] 화면을 그리지 못했습니다', this.currentView, e);
             this.appContainer.innerHTML = `
                 <div style="padding: 2rem; color: white;">
                     <h2 style="color: #ef4444;">오류가 발생했습니다</h2>
@@ -2719,7 +2720,7 @@ class BhasApp {
                     // 대신 product_stages를 통해 상태가 관리됨
                 }
 
-                const now = new Date().toISOString().split('T')[0];
+                const now = kstYMD();
                 const { error: historyError } = await this.supabase.from('history').insert([{
                     product_id: String(project.id),
                     action: `${stage.label} 공정 세부 설정 갱신`,
@@ -5299,12 +5300,33 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     _notifs() {
         const me = this._myId();
         const myName = this.currentUser?.name || '';
-        const today = new Date().toISOString().slice(0, 10);
+        const today = kstYMD();
         const nameOf = id => (mockData.companies || []).find(c => c.id === id)?.name || '';
         const out = [];
         // 0) 새 버전 — 누를 때까지 남는다
         if (this._updReady) out.push({ id: 'upd:' + __BUILD__, kind: '업데이트', icon: 'ph-arrow-circle-down',
             col: '#0a84ff', title: '새 버전이 나왔습니다', sub: '새 기능·수정 반영 · 눌러서 업데이트', when: '', view: '__update' });
+        // 0-1) 수집 고장 — 홈·SNS 띠에만 있어서 몇 주째 실패해도 '새 알림 없음'이던 것
+        const unknownSync = (id, title) => out.push({ id, kind: '확인 불가', icon: 'ph-question', col: '#ff9f0a',
+            title, sub: '조회에 실패했습니다 · 눌러서 다시 확인', when: '', view: '__synccheck' });
+        if (this._canOrderData() && this._chErr) unknownSync('sync:orders:unknown', '주문 수집 상태 확인 불가');
+        else if (this._canOrderData()) (this.chanHealth || []).forEach(r => {
+            if (r.status !== 'down') return;
+            const mall = (this.malls || []).find(m => m.mall_key === r.mall_key);
+            if (mall && (mall.alert_enabled === false || mall.active === false)) return;   // 일부러 끈 몰
+            const ch = { cafe24: '카페24', eland: '키디키디', '29cm': '29CM', naver: '스마트스토어', musinsa: '무신사' }[String(r.channel || '').toLowerCase()] || r.mall_key;
+            const last = r.last_sync_at ? kstYMD(r.last_sync_at) : '';
+            out.push({ id: `sync:${r.mall_key}:${last || 'never'}`, kind: '수집 고장', icon: 'ph-warning-octagon', col: '#ff453a',
+                title: `${r.brand || ''} ${ch} 주문 수집 끊김`.trim(), sub: last ? `마지막 성공 ${last}` : '성공 기록 없음',
+                when: last, view: ['integrations', 'orders', 'cs', 'inventory', 'sales', 'analysis'].find(v => this._canMenu(v)) });
+        });
+        if (this._canMenu('sns') && this.compSyncHealth) {
+            const f = compFreshness(this.compSyncHealth, today);
+            if (f.unknown) unknownSync('sync:ig:unknown', '경쟁사 인스타 수집 상태 확인 불가');
+            else if (f.stale || f.allFail) out.push({ id: `sync:ig:competitors:${f.lastDay || 'never'}`, kind: '수집 고장',
+                icon: 'ph-warning-octagon', col: '#ff453a', title: '경쟁사 인스타 수집 실패',
+                sub: `${f.lastDay ? `마지막 성공 ${f.lastDay} · ` : ''}${f.cause}`, when: f.lastDay, view: '__comp' });
+        }
         // 1) 나에게 배정된 할일
         (mockData.products || []).forEach(p => (p.todos || []).forEach(t => {
             if (t.completed) return;
@@ -5385,14 +5407,16 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     openNotif(id, view) {
         if (view === '__update') { this.applyUpdate(); return; }
+        if (view === '__synccheck') { this.closeNotifCenter(); this.showToast('수집 상태를 다시 확인합니다.'); this.loadChannelHealth(); return; }
         const read = this._readSet(); read.add(id); this._saveRead(read);
         this.closeNotifCenter();
+        if (view === '__comp') { this.macOpen('sns'); this.setSnsMode('industry'); return; }
         if (String(id).startsWith('note:')) { this.openTodoSource(String(id).slice(5)); return; }
         if (view) this.macOpen(view);
     }
     readAllNotifs() {
         const read = this._readSet();
-        this._notifs().forEach(n => { if (n.view !== '__update') read.add(n.id); });
+        this._notifs().forEach(n => { if (n.view !== '__update' && n.view !== '__synccheck') read.add(n.id); });
         this._saveRead(read);
         this.closeNotifCenter();
     }
@@ -5724,13 +5748,32 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         try { localStorage.setItem('bhas_syncwarn_hidden', kstYMD()); } catch (_e) { /* 막혀 있어도 그만 */ }
         this.requestRender();
     }
+    //  경쟁사 인스타 수집 상태 — 알림센터용. SNS 화면을 안 열어도 알 수 있게 수집 띠와 같이 받는다
+    async loadCompHealth() {
+        if (!this._canMenu('sns') || this._compLoading) return;
+        this._compLoading = true;
+        try {
+            const q = () => this.supabase.from('sync_log').select('run_at,result,detail').eq('type', 'ig:competitors');
+            const [last, ok] = await Promise.all([
+                q().order('run_at', { ascending: false }).limit(1),
+                q().or('result.eq.ok,detail->>ok.gt.0').order('run_at', { ascending: false }).limit(1),
+            ]);
+            this.compSyncHealth = compSyncHealth(last.data || [], ok.data || [], { logErr: !!(last.error || ok.error) });
+        } catch (_e) {
+            this.compSyncHealth = compSyncHealth([], [], { logErr: true });
+        }
+        this._compLoading = false;
+        this.requestRender();
+    }
     async loadChannelHealth() {
+        this.loadCompHealth();
         if (this._chLoading) return;
         this._chLoading = true;
         try {
             const { data, error } = await this.supabase.from('channel_health').select('*');
+            this._chErr = !!error;
             if (!error) this.chanHealth = data || [];
-        } catch (_e) { /* 경고 띠가 못 떠도 본 업무는 막지 않는다 */ }
+        } catch (_e) { this._chErr = true; /* 본 업무는 막지 않고 알림센터에 '확인 불가'로 남긴다 */ }
         this._chLoading = false;
         this.requestRender();
     }
@@ -8958,7 +9001,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const weekFol = {}; snaps.forEach(s => { if (s.followers != null) weekFol[this._igWeekKey(s.snap_date)] = Number(s.followers); });
             const folAll = Object.keys(weekFol).sort();
             const folDeltaOf = k => { const i = folAll.indexOf(k); return i > 0 ? weekFol[k] - weekFol[folAll[i - 1]] : null; };
-            const thisWk = this._igWeekKey(new Date().toISOString().slice(0, 10));
+            const thisWk = this._igWeekKey(kstYMD());
             const wkFol = folDeltaOf(thisWk), wkPosts = byWeek[thisWk] ? byWeek[thisWk].posts : 0;
             // 댓글·좋아요는 누적 합계(comments_total/likes_total)를 팔로워처럼 "그 주 마지막값 − 직전 주 마지막값"으로 증감 계산
             const wkEndVal = (field) => { const m = {}; snaps.forEach(s => { if (s[field] != null) m[this._igWeekKey(s.snap_date)] = Number(s[field]); }); const ks = Object.keys(m).sort(); const i = ks.indexOf(thisWk); return i > 0 ? m[thisWk] - m[ks[i - 1]] : null; };
@@ -9358,7 +9401,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
 
     async igAddSnapshot(accountId) {
-        const ymd = new Date().toISOString().slice(0, 10);
+        const ymd = kstYMD();
         const dateStr = await this.showPrompt('기록 날짜 (YYYY-MM-DD)', ymd); if (dateStr === null) return;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) { this.showToast('날짜 형식은 YYYY-MM-DD 예: ' + ymd); return; }
         const f = await this.showPrompt('현재 팔로워 수', ''); if (f === null) return;
@@ -9385,7 +9428,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (!accounts.length) return dsHtml('unlinked', this._ds('ig'), { what: 'SNS', source: '인스타그램 계정', size: 'inline', external: true, unlinkedSub: '등록된 인스타그램 계정이 없습니다.' });
         const palette = ['#ec4899', '#8b5cf6', '#3b82f6', '#10b981', '#f59e0b'];
         const esc = s => this._vesc ? this._vesc(s) : String(s ?? '');
-        const todayWk = this._igWeekKey(new Date().toISOString().slice(0, 10));
+        const todayWk = this._igWeekKey(kstYMD());
         const cards = accounts.map((a, idx) => {
             const color = palette[idx % palette.length];
             const snaps = (this.igSnapshots || []).filter(s => s.account_id === a.id).slice().sort((x, y) => (x.snap_date < y.snap_date ? -1 : 1));
@@ -9446,7 +9489,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const bf = (this.analysisBrand && names.includes(this.analysisBrand)) ? this.analysisBrand : (names[0] || null);
             const r = this._analysisRange();
             const from = r.from || '2000-01-01';
-            const to = r.to || new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+            const to = r.to || kstYMD(Date.now() + 864e5);
             if (bf) { this._loadAnalysisScope(bf, from, to); this._loadAnalysisRepeat(bf, from, to); this._loadDrops(bf); this._loadGone(bf, from, to); this._loadCustProfile(bf); }
         }
         if (v === 'crm' && this._mallsLoaded) {
@@ -10470,11 +10513,6 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     _dockFace(d) {
         if (d && d.icon) return `<img src="icons/${d.icon}.png" alt="${this._vesc(d.label || '')}" draggable="false">`;
         return `<img src="icons/finder.png" alt="" draggable="false">`;
-    }
-    _dockFace(d) {
-        if (d && d.draw && this[d.draw]) return this[d.draw]();
-        if (d && d.icon) return `<img src="icons/${d.icon}.png" alt="${this._vesc(d.label || '')}" draggable="false">`;
-        return this._g('<rect x="4" y="4" width="16" height="16" rx="3.4"/>', '#8e8e93');
     }
     MAC_WALLS = [
         { id: 'dawn',   label: '새벽' },
@@ -11953,7 +11991,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     // 날짜가 붙은 모든 것 한 벌 — 홈의 할 일 칸과 통합 캘린더가 같이 쓴다
     _allDated() {
         if (this._devPreviewCalendar && !this._devPreviewCalBrands) {
-            const center = this._dateLocal(this._calCursor || new Date().toISOString().slice(0, 10)) || new Date();
+            const center = this._dateLocal(this._calCursor || kstYMD()) || new Date();
             return this._expandedRoutines(this._dateKey(new Date(center.getFullYear(), center.getMonth() - 1, 1)), this._dateKey(new Date(center.getFullYear(), center.getMonth() + 2, 0)));
         }
         //  한 건마다 brand_id 를 단다(모르면 null = 공통) — 캘린더 브랜드 칩이 이걸로 거른다
@@ -12005,7 +12043,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             done: j.status === 'done', color: '#6366f1', kind: 'job', sid: j.id, view: 'vendors', tag: '생산',
             go: `app.goVendorJob('${v.id}')`,
         })));
-        const center = this._dateLocal(this._calCursor || new Date().toISOString().slice(0, 10)) || new Date();
+        const center = this._dateLocal(this._calCursor || kstYMD()) || new Date();
         const from = new Date(center.getFullYear(), center.getMonth() - 1, 1);
         const to = new Date(center.getFullYear(), center.getMonth() + 2, 0);
         out.push(...this._expandedRoutines(this._dateKey(from), this._dateKey(to)));
@@ -13143,7 +13181,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             this.saveNote(); this._nbPaint();
             return;
         }
-        const map = { todo: '[ ] ', at: '@', tag: '#', date: new Date().toISOString().slice(0, 10) + ' ', bullet: '· ' };
+        const map = { todo: '[ ] ', at: '@', tag: '#', date: kstYMD() + ' ', bullet: '· ' };
         const ins = map[kind] || '';
         const p = ta.selectionStart;
         const atLineStart = p === 0 || ta.value[p - 1] === '\n';
@@ -14639,7 +14677,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if ((this.csBrand || 'ALL') !== 'ALL') list = list.filter(t => String(t.brand_id) === String(this.csBrand));
         if (q) list = list.filter(t => [t.customer_name, t.order_no, t.product_name, t.memo].some(v => (v || '').includes(q)));
 
-        const ym = new Date().toISOString().slice(0, 7);
+        const ym = kstYMD().slice(0, 7);
         const thisMonth = all.filter(t => (t.occurred_on || '').startsWith(ym));
         const openCnt = all.filter(isOpen).length;
         const kindColor = k => k === '교환' ? '#6366f1' : k === '반품' ? '#ef4444' : k === '불량' ? '#f59e0b' : '#94a3b8';
@@ -15180,7 +15218,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         //  '%' 처럼 쓸 수 있는 글자가 하나도 안 남으면, 거르개 없이 전건을 보여주면 안 된다.
         //  찾는 사람은 뭔가를 찾는 중이다 — 없으면 없다고 해야 한다.
         if (qRaw && !q) {
-            pg.rows = []; pg.total = 0;
+            pg.rows = []; pg.total = 0; pg.rowsKey = key;
             pg.counts = { target: 0, shipping: 0, done: 0, claim: 0, all: 0 };
             pg.malls = [];
             pg.loaded = true; pg.loading = false;
@@ -15210,6 +15248,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             items.forEach(it => { (byOrder[it.channel_order_id] = byOrder[it.channel_order_id] || []).push(it); });
             pg.rows = list.map(o => ({ ...o, items: byOrder[o.id] || [] }));
             pg.total = count ?? pg.rows.length;
+            pg.rowsKey = key;   // 지금 rows 가 어느 조건의 결과인지 — 다르면 '0건'이 아니라 불러오는 중/조회 실패
             pg.unknown = await this._loadShipUnknown(pg.rows);
             this._loadShipBundleIndex();   // ② 반려1·2: 합배송은 배송 전 주문 전체로 판정 — 검색·탭·페이지 이동은 캐시, 집합이 바뀐 때만 _invalidateShipBundle
             //  탭 숫자는 따로 센다 — 지금 쪽에 없는 건까지 포함한 진짜 숫자여야 한다
@@ -15630,17 +15669,25 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         (planAll ? planAll.filter(planMatch) : tabRows.filter(o => this._orderState(o) === 'pre')).forEach(o => { const p = shipPlan(o, _pt); planCnt[p.k]++; if (p.k === 'wait') { const d = p.from || '~'; waitBy[d] = (waitBy[d] || 0) + 1; } });
         const md = d => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
         const waitTxt = Object.keys(waitBy).sort().map(d => `${d === '~' ? '날짜 미기재' : md(d) + '~'} ${waitBy[d]}`).join(' · ');
-        const pchip = (k, tip) => `<button class="oms-plan p-${k}${planSub === k ? ' on' : ''}" title="${tip}" onclick="app.setShipPlan('${planSub === k ? '' : k}')">${SHIP_PLAN_LABEL[k]} <b>${planCnt[k]}</b></button>`;
+        const pchip = (k, tip) => `<button class="oms-plan p-${k}${planSub === k ? ' on' : ''}" title="${tip}" onclick="app.setShipPlan('${planSub === k ? '' : k}')">${SHIP_PLAN_LABEL[k]} <b>${!planAll && pg.loading && pg.rowsKey !== this._opageKey() ? '…' : planCnt[k]}</b></button>`;
         const planBar = filter !== 'target' ? '' : `<div class="oms-planbar">
                 ${pchip('ready', '일반배송이거나 예약 출고일이 된 주문 — 지금 보낼 것')}${pchip('late', '보낼 수 있게 된 날(일반=주문일, 예약=출고 시작일)부터 3일 넘게 안 나간 주문')}${pchip('wait', '옵션에 적힌 예약 출고일(예: 2차 배송 12/21~)이 아직 안 된 주문')}
                 ${planSub ? `<button class="oms-plan" onclick="app.setShipPlan('')">모두 보기</button>` : ''}
-                <span class="oms-plan-note">${planCnt.wait ? `예약 대기 ${waitTxt}` : ''}${planAll ? '' : ' · 이 쪽 기준(전체 집계 불러오는 중)'}${planSub && !(this._shipAll && this._shipAll.rows) ? (this._shipAll && this._shipAll.err ? ' · 배송대상을 못 불러왔습니다 — 동기화 후 다시 고르세요' : ' · 전체 배송대상 불러오는 중') : ''}</span></div>`;
+                <span class="oms-plan-note">${planCnt.wait ? `예약 대기 ${waitTxt}` : ''}${planAll ? '' : this._shipBundleIdx?.err ? ' · 이 쪽 기준(전체 집계 조회 실패)' : ' · 이 쪽 기준(전체 집계 불러오는 중)'}${planSub && !(this._shipAll && this._shipAll.rows) ? (this._shipAll && this._shipAll.err ? ' · 배송대상을 못 불러왔습니다 — 동기화 후 다시 고르세요' : ' · 전체 배송대상 불러오는 중') : ''}</span></div>`;
         const rows = this._applyTbl('orders', planRows, (o, k) => ({
             order_id: String(o.order_id || ''), brand: oBrand(o), mall: oMall(o),
             order_date: String(o.order_date || ''), receiver: o.receiver_name || o.buyer_name || '',
             product: this._orderItemsSummary(o), qty: this._orderQtySum(o), state: this._orderLabel(o), invoice: o.invoice_no ? '있음' : '없음',
         })[k] ?? '', planRows);
         this._orderShownRows = rows;
+        //  0건은 '다 받았는데 없을 때'만 — 아직 받는 중이거나 실패한 것을 0건으로 보이지 않는다
+        const otherKey = pg.rowsKey !== this._opageKey();
+        const sa2 = this._shipAll;
+        const wait = planSub ? (sa2 && sa2.rows && Date.now() - sa2.at < 600000 ? '' : sa2 && sa2.err ? 'failed' : 'loading')
+            : pg.loading ? 'loading' : this.ds?.orders?.phase === 'failed' ? 'failed' : '';
+        //  같은 조건을 다시 받는 중·실패면 화면의 값은 '이전 조회 결과'다
+        const hadPrev = !!wait && !planSub && !otherKey;
+        const waitText = (wait === 'loading' ? '불러오는 중…' : wait === 'failed' ? '조회 실패' : '') + (hadPrev ? ` · 이전 조회 결과 ${rows.length}건` : '');
         const locallyNarrowed = !!planSub || tabRows.length !== (pg.rows || []).length || rows.length !== tabRows.length;
         const pageFrom = rows.length ? (locallyNarrowed ? 1 : pg.page * pg.size + 1) : 0;
         const pageTo = rows.length ? (locallyNarrowed ? rows.length : Math.min(pg.total, pg.page * pg.size + rows.length)) : 0;
@@ -15704,7 +15751,9 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 <td class="ord-invoice" style="padding:10px;font-size:0.8rem;color:var(--text-muted)">${o.invoice_no ? `${this._vesc(o.courier || '')} ${this._vesc(o.invoice_no)}` : '-'}</td>
             </tr>${detail}`;
         }).join('') || `<tr><td colspan="10" style="padding:2rem;text-align:center;color:var(--text-muted)">${
-            (pg.rows || []).length ? '열 거르기에 맞는 주문이 없습니다 — 머리글 깔때기를 풀어 보세요' : this.orderQuery
+            wait === 'loading' ? '주문을 불러오는 중입니다…'
+                : wait === 'failed' ? `주문을 불러오지 못했습니다 — 0건이 아닙니다. <button class="mbtn" onclick="${planSub ? `app._shipAll=null;app.setShipPlan('${planSub}')` : 'app.loadOrderPage(true)'}">다시 불러오기</button>`
+                : (pg.rows || []).length ? '열 거르기에 맞는 주문이 없습니다 — 머리글 깔때기를 풀어 보세요' : this.orderQuery
                 ? (String(this.orderQuery).replace(/[,()%_]/g, '').trim()
                     ? '검색 결과가 없습니다.'
                     : '검색에 쓸 수 있는 글자가 없습니다. ( % _ , ( ) 는 찾기에 못 씁니다 )')
@@ -15733,7 +15782,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 </div>
                 ${this.orderQuery ? `<button class="mbtn" id="oms-q-clear">검색 지우기</button>` : ''}
                 <span style="margin-left:auto;font-size:0.82rem;color:var(--text-muted);font-variant-numeric:tabular-nums">
-                    ${planSub ? `${SHIP_PLAN_LABEL[planSub] || ''} ${rows.length < planRows.length ? `${rows.length.toLocaleString()} / ` : ''}${planRows.length.toLocaleString()}건` : pageTotal ? `${pageFrom.toLocaleString()}–${pageTo.toLocaleString()} / 총 ${pageTotal.toLocaleString()}건` : '0건'}
+                    ${waitText ? waitText : planSub ? `${SHIP_PLAN_LABEL[planSub] || ''} ${rows.length < planRows.length ? `${rows.length.toLocaleString()} / ` : ''}${planRows.length.toLocaleString()}건` : pageTotal ? `${pageFrom.toLocaleString()}–${pageTo.toLocaleString()} / 총 ${pageTotal.toLocaleString()}건` : '0건'}
                 </span>
                 ${planSub ? '' : `<button class="mbtn" id="oms-prev" ${pg.page <= 0 ? 'disabled style="opacity:.4"' : ''}><i class="ph ph-caret-left"></i> 이전</button>
                 <button class="mbtn" id="oms-next" ${(pg.page + 1) * pg.size >= pg.total ? 'disabled style="opacity:.4"' : ''}>다음 <i class="ph ph-caret-right"></i></button>`}
@@ -17514,7 +17563,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     _calOn(k) { const off = this.calOff || {}; return !off[k]; }
     toggleCalSrc(k) { this.calOff = { ...(this.calOff || {}) }; this.calOff[k] = this._calOn(k); this.requestRender(); }
     calMove(n) {
-        const d = this._calCursor ? new Date(this._calCursor) : new Date();
+        const d = new Date(this._calCursor || kstYMD());
         const month = (this.calView || 'month') === 'month';
         if (month) { d.setDate(1); d.setMonth(d.getMonth() + n); }     // 31일에서 넘겨도 한 달만
         else if (this.calView === 'week') d.setDate(d.getDate() + n * 7);
@@ -17525,7 +17574,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.calDay = month && today.slice(0, 7) === this._calCursor.slice(0, 7) ? today : this._calCursor;
         this.requestRender();
     }
-    calToday() { this._calCursor = new Date().toISOString().slice(0, 10); this.calDay = this._calCursor; this.requestRender(); }
+    calToday() { this._calCursor = kstYMD(); this.calDay = this._calCursor; this.requestRender(); }
     setCalView(v) { this.calView = v; this.requestRender(); }
     selectCalDay(d) { this.calDay = d; this.requestRender(); }
     //  날짜 없는 일에 날짜 붙이기 — 기존 저장 경로(setRemDue: reminders·todos·체크줄)만 쓴다. 붙인 뒤 그 날로 간다 (C-b)
@@ -17553,7 +17602,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     renderCalendar() {
         const esc = s => this._vesc(s);
-        const todayS = new Date().toISOString().slice(0, 10);
+        const todayS = kstYMD();
         const cur = new Date(this._calCursor || todayS);
         const yy = cur.getFullYear(), mo = cur.getMonth();
         const view = this.calView || 'month';
@@ -17875,7 +17924,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     //  캘린더에서 더하기 — 할 일 목록에 넣거나, 메모 폴더에 [ ] 로 적는다.
     //  메모에 적으면 그 메모에서도 보이고 체크하면 여기서도 지워진다(양방향).
     quickAddFromCalendar() {
-        const day = this.calDay || new Date().toISOString().slice(0, 10);
+        const day = this.calDay || kstYMD();
         const c = document.getElementById('global-modal-container'); if (!c) return;
         const esc = x => this._vesc(x);
         const lists = [...new Set((this.remList || []).map(r => r.list_name || '기본'))];
@@ -21106,7 +21155,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const row = {
             client_name: ((mockData.brands || []).find(b => b.id === it.brand_id) || {}).name || (s && s.name) || '미정',
             items: [{ name: it.name || '', spec: it.pattern_no || '', qty: 0, price: 0, amount: 0 }],
-            quote_date: new Date().toISOString().slice(0, 10),
+            quote_date: kstYMD(),
             status: 'draft', item_id: it.id,
             memo: s ? `시즌: ${s.name}` : null,
         };
@@ -22993,7 +23042,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                     text: text,
                     completed: false,
                     assignee_id: isRequest ? (assigneeId || null) : (assigneeId || (this.currentUser.company_id || this.currentUser.id)),
-                    due_date: dueDate || this.formatDateToDB(new Date().toISOString().split('T')[0]),
+                    due_date: dueDate || this.formatDateToDB(kstYMD()),
                     created_by: this.currentUser.company_id || this.currentUser.id
                 }]);
 
@@ -23136,7 +23185,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                 memoBtn.disabled = true;
                 try {
                     const now = new Date();
-                    const dateStr = now.toISOString().split('T')[0].replace(/-/g, '.');
+                    const dateStr = kstYMD(now).replace(/-/g, '.');
                     const timeStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
                     const { data: checkMemos } = await this.supabase.from('memos').select('id').limit(1);
