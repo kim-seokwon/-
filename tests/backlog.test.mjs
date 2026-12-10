@@ -114,7 +114,7 @@ test('전 화면 띠는 중앙 창 렌더에서 공통으로 붙고 클릭 상�
 
 test('모바일 홈 KPI 제목은 카드 폭 안에서 줄바꿈한다', async () => {
   const css=await import('node:fs/promises').then(fs=>fs.readFile(new URL('../style.css',import.meta.url),'utf8'));
-  assert.match(css,/@media screen and \(max-width: 430px\)[\s\S]*?\.home-sales-kpis \.hk-label\{[^}]*white-space:normal/);
+  assert.match(css,/@media screen and \(max-width: 430px\)[\s\S]*?\.home-sales-kpis \.hk-label\{[^}]*white-space:normal[^}]*word-break:keep-all;overflow-wrap:normal/);
   assert.match(css,/\.home-sales-kpis \.hk-card\{[^}]*width:100%;max-width:100%/);
   assert.match(css,/@container \(max-width:480px\)[\s\S]*?\.hk-grid5\.home-sales-kpis\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(css,/\.backlog-drawer \.hk-top\{display:flex;align-items:flex-start;justify-content:space-between/);

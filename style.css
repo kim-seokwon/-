@@ -5568,7 +5568,7 @@ b.sp-nm.dup{color:#ff453a}
 @media screen and (max-width: 430px) {
   .home-sales-kpis>*{min-width:0;max-width:100%}
   .home-sales-kpis .hk-card{box-sizing:border-box;width:100%;max-width:100%}
-  .home-sales-kpis .hk-label{min-width:0;white-space:normal;align-items:flex-start;line-height:1.3;overflow-wrap:anywhere}
+  .home-sales-kpis .hk-label{min-width:0;white-space:normal;align-items:flex-start;line-height:1.3;word-break:keep-all;overflow-wrap:normal}
 }
 
 /* 제품 목록 출고일자 칸(10-27) — 비면 다른 빈칸처럼 '—', 눌러서 날짜 고르기 */
