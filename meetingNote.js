@@ -6,8 +6,9 @@
 
 export const MEETING_FOLDER = '회의록';
 //  사람이 쓰는 칸의 첫 줄. 다시 만들기는 이 줄 위만 바꾼다.
-export const HUMAN_HEAD = '## 10 결정';
-export const HUMAN_TEMPLATE = `${HUMAN_HEAD}\n\n\n## 11 이번 주 할 일\n[ ] \n\n## 12 메모\n`;
+export const HUMAN_HEAD = '## 10 부족했던 성과·문제점 → 솔루션';
+export const LEGACY_HUMAN_HEAD = '## 10 결정';
+export const HUMAN_TEMPLATE = `${HUMAN_HEAD}\n· 문제: \n  · 원인: \n  · 해결책: \n  · 담당/기한: \n\n## 11 지난주 계획 달성 여부 → 피드백\n· 달성: \n· 미달성: \n· 다음 주에 바꿀 점: \n\n## 12 주간 계획\n[ ] 할 일 @담당 YYYY-MM-DD\n\n## 13 결정·담당자\n· 결정: \n· 담당: \n\n## 14 위험·지원 요청\n· 막힌 일: \n· 필요한 지원: \n\n## 15 메모\n`;
 
 const pad = n => String(n).padStart(2, '0');
 const ymdUTC = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -127,7 +128,7 @@ export function renderSections(snap, prev) {
 //  본문에서 사람이 쓰는 칸(10~12)만 떼어 온다. 제목 줄이 없으면 null — 다시 만들기를 막는다(글을 잃지 않게).
 export function humanPart(text) {
     const lines = String(text || '').split('\n');
-    const i = lines.findIndex(l => l.trim() === HUMAN_HEAD);
+    const i = lines.findIndex(l => [HUMAN_HEAD, LEGACY_HUMAN_HEAD].includes(l.trim()));
     return i < 0 ? null : lines.slice(i).join('\n');
 }
 export const buildBody = (snap, prev, human) => renderSections(snap, prev) + '\n' + (human == null ? HUMAN_TEMPLATE : human);

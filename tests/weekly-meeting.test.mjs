@@ -145,9 +145,9 @@ const snapA = { week: { start: '2026-10-12', end: '2026-10-18' }, made_at: '2026
     news_candidates: [{ kind: 'trend', title: '소식1', url: 'https://n/1' }], insta: { error: 'relation missing' } };
 const snapB = { ...snapA, sales: { total: { this: { paid: 2222, order_count: 9, refund: 0 }, prev: {}, avg4: {} }, by_brand: [] } };
 
-test('다시 만들기: 0~9 는 새 숫자, 10~12 사람이 쓴 글은 그대로', () => {
+test('다시 만들기: 0~9 는 새 숫자, 10~15 사람이 쓴 글은 그대로', () => {
     const first = M.buildBody(snapA, null);
-    const edited = first.replace('## 10 결정\n', '## 10 결정\n가격 인상 보류\n').replace('## 12 메모\n', '## 12 메모\n회의 끝\n');
+    const edited = first.replace(M.HUMAN_HEAD + '\n', M.HUMAN_HEAD + '\n가격 인상 보류\n').replace('## 15 메모\n', '## 15 메모\n회의 끝\n');
     const next = M.regenerateBody(edited, snapB, null);
     assert.ok(next.includes('2,222원'));
     assert.ok(!next.includes('1,000원'));
@@ -155,7 +155,7 @@ test('다시 만들기: 0~9 는 새 숫자, 10~12 사람이 쓴 글은 그대로
     assert.ok(next.includes('가격 인상 보류') && next.includes('회의 끝'));
 });
 test('다시 만들기: 10번 제목 줄을 지웠으면 거부(null) — 글을 잃지 않게', () => {
-    const body = M.buildBody(snapA, null).replace('## 10 결정', '결정');
+    const body = M.buildBody(snapA, null).replace(M.HUMAN_HEAD, '문제 해결');
     assert.equal(M.regenerateBody(body, snapB, null), null);
 });
 test('그리기: 끊긴 몰 빨간 줄 · 실패 섹션만 불러오지 못함 · 브랜드별 정의 차이', () => {
@@ -164,7 +164,7 @@ test('그리기: 끊긴 몰 빨간 줄 · 실패 섹션만 불러오지 못함 �
     assert.match(b, /## 7 인스타\n· 불러오지 못함/);
     assert.ok(b.includes('## 1 숫자판\n· 매출(실결제) 1,000원'));
     assert.ok(b.includes('주문 기준이라 합계와 다를 수 있음'));
-    for (let i = 0; i <= 12; i++) assert.match(b, new RegExp(`^## ${i} `, 'm'));
+    for (let i = 0; i <= 15; i++) assert.match(b, new RegExp(`^## ${i} `, 'm'));
 });
 
 // ── 확정 ─────────────────────────────────────────────────

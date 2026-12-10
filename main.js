@@ -64,6 +64,7 @@ import { partLabel, pickPlan, itemsPatch, lineKey, canTrash, CLAIM_LABEL } from 
 import { newState as dsNew, begin as dsBegin, loadInto as dsLoadInto, classify as dsClassify, dataStateHtml as dsHtml, succeed as dsSucceed, fail as dsFail, STALE_MIN, mallsFreshness } from './dataState.js';
 import { CS_STATUSES as CS_ST, STAGES as CS_STAGES, FEE_PAYERS as CS_FEE, hasStages, viewStatus, stageOf as csStageOf, remaining as csRemaining, stageLine, overdue as csOverdue, fieldPatch as csFieldPatch, staffOptions as csStaffOptions, assigneeLabel as csAssigneeLabel, WAIT as CS_WAIT, waitingAt as csWaitingAt } from './csStages.js';
 import * as INV from './invRules.js';   //  개선요청 9 — 재고 운영/테스트 단일 기준 · 품목별 전체 이력 · 마이너스 원인
+import { buildBacklog, meetingSchedule, isWeeklyMeetingRoutine, WEEKLY_MEETING_MARKER } from './backlog.js';
 import { isUnpaidCancel, isRefund, stateLabel as unpaidStateLabel, markUnpaid, claimCount, claimMallKeys, fetchClaims } from './orderRefund.js';
 import { fetchByMonth, fetchItems, itemPool } from './salesFetch.js';
 import { COMPANY_FIELDS, companyOf, companyProblems, fmtBizNo, toSupplier, bankLine } from './companyInfo.js';
@@ -153,6 +154,17 @@ class BhasApp {
         
         this.products = [];
         this.companies = [];
+        this._backlogLoaded = false;
+        this._backlogLoading = false;
+        this._backlogOpen = false;
+        this._backlogNotes = [];
+        this._backlogNotesLoaded = false;
+        this._backlogNotesError = false;
+        this._backlogIgFresh = null;
+        this._backlogPosts = [];
+        this._backlogIgStale = [];
+        this._routineOccurrencesError = false;
+        this._backlogProjectTodosError = false;
         this.scheduledExpanded = true;
         this.dashboardViewType = 'grid';
         this.brandClosedExpanded = false;
@@ -162,6 +174,7 @@ class BhasApp {
             // 옛 화면을 붙들고 있는지 — 켤 때 한 번, 그 뒤 30분마다
             setTimeout(() => this.checkNewBuild(), 4000);
             setInterval(() => this.checkNewBuild(), 3 * 60 * 1000);
+            setInterval(() => { if (this.currentUser) this.loadBacklogData(true); }, 5 * 60 * 1000);
             //  다른 일 하다 돌아왔을 때 바로 알려준다
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) this.checkNewBuild();
@@ -302,6 +315,26 @@ class BhasApp {
         const devPreview = import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(location.hostname)
             ? new URLSearchParams(location.search).get('dev-preview') : null;
         if (devPreview) this._noTrack = true;   // 화면 검수는 사용 기록에 안 남긴다
+        if (devPreview === 'backlog') {
+            this._devPreviewBacklog = true; this._prefetched = true; this._isInitialLoading = false;
+            this.currentUser = { id: 'preview', name: '직원 미리보기', role: 'MASTER', company_id: 'preview' };
+            this.currentView = 'home'; this._backlogLoaded = this._backlogNotesLoaded = this._backlogIgLoaded = true;
+            this._backlogIgFresh = true; this._noteLoaded = this._remLoaded = this._invLoaded = this._vendorsLoaded = this._routinesLoaded = this._csLoaded = true;
+            const b1={id:'preview-hhh',name:'하이헤이호'}, b2={id:'preview-lohi',name:'로하이스튜디오'}, b3={id:'preview-tovee',name:'토비'};
+            mockData.brands=[b1,b2,b3]; mockData.companies=[this.currentUser];
+            mockData.products=[{id:'sea1',name:'27SS 로하이',brand_id:b2.id,status:'진행중',todos:[]}]; this.products=mockData.products;
+            this.pItems=[{id:'item1',name:'로하이 샘플',product_id:'sea1',brand_id:b2.id,status:'샘플 중',open_date:'',on_hand:0}];
+            this.noteList=[]; this.remList=[{id:'rem1',title:'원단 승인',due_date:addDays(kstYMD(),-1),done:false}];
+            this.inventory={items:[{id:'inv1',name:'로하이 데님',brand_id:b2.id,on_hand:-2,safety_stock:5,active:true}],listings:[]};
+            this.vendors=[{id:'ven1',name:'성수 봉제',jobs:[{id:'job1',vendor_id:'ven1',title:'로하이 메인 생산',status:'doing',due_date:addDays(kstYMD(),-2)}]}];
+            this.csList=[{id:'cs1',kind:'반품',status:'접수',occurred_on:addDays(kstYMD(),-2)}]; this.calendarRoutines=[]; this.routineOccurrences=[];
+            this.igAccounts=[{id:'ig-h',brand_id:b1.id,username:'hiheyho',active:true},{id:'ig-l',brand_id:b2.id,username:'lohistudio',active:true},{id:'ig-t',brand_id:b3.id,username:'tovee',active:true}];
+            this._snsPosts={loaded:true,err:null,own:[{id:'p1',kind:'own',brand_id:b1.id,published_at:kstYMD()},{id:'p2',kind:'own',brand_id:b2.id,published_at:'2026-11-12'},{id:'p3',kind:'own',brand_id:b3.id,published_at:'2026-09-21'}],review:[]};
+            this._backlogPosts=[{media_id:'p1',account_id:'ig-h',brand_id:b1.id,posted_at:kstYMD(),fetched_at:new Date().toISOString()},{media_id:'p2',account_id:'ig-l',brand_id:b2.id,posted_at:'2026-11-12',fetched_at:new Date().toISOString()},{media_id:'p3',account_id:'ig-t',brand_id:b3.id,posted_at:'2026-09-21',fetched_at:new Date().toISOString()}];
+            this.chanHealth=[{mall_key:'lohi',brand:'로하이스튜디오',status:'late',mins_since_sync:180,channel:'cafe24'}];
+            this.orders=[]; this.malls=[]; this.wins=[{id:'preview-backlog',view:'home',x:8,y:8,w:1200,h:760,min:false,max:true,snap:null,z:11}];
+            this.requestRender(); return;
+        }
         if (devPreview === 'contacts') {
             this._devPreviewContacts = true; this._prefetched = true;
             this.currentUser = { id: 'preview', name: '화면 검수', role: 'MASTER', company_id: 'preview' };
@@ -741,6 +774,7 @@ class BhasApp {
                 (this._authReady || Promise.resolve(true)).then(ok => {
                     if (ok === false) return null;   // forceLogin 이 이미 로그인 화면으로 보냈다
                     this.loadChannelHealth();   // 경고 띠 — 늦게 와도 되니 기다리지 않는다
+                    setTimeout(() => this.loadBacklogData(), 1400); // 셸·주문을 먼저, 밀린 일 보조자료는 뒤에서
                     return Promise.all([this.loadInitialData(), this.loadOrders(), this.loadMalls()]);
                 }).then((r) => {
                     if (r === null) return;
@@ -1858,6 +1892,7 @@ class BhasApp {
                     this.currentView = 'dashboard';
                     this.render();
                     this.loadChannelHealth();   // 수집 끊김 띠 — 자동로그인 쪽에만 있어서 빠져 있었다
+                    setTimeout(() => this.loadBacklogData(), 1400);
                     try { await this.loadInitialData(); this.render(); } catch(e) {}
                     this._maybeMorning();
                     return;
@@ -4069,16 +4104,44 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     }
     renderSetAlerts(_in) {
         if (!this._mallsLoaded) { if (!this._mallsLoading) this.loadMalls().then(() => this.requestRender()); return this._dsLoadingCard('malls', '몰 목록'); }
+        if (!this._routinesLoaded && !this._routinesLoading) setTimeout(() => this.loadCalendarRoutines(), 0);
         if (!_in) { const w = this._dsWrap('malls', '몰 목록', this.malls, () => this.renderSetAlerts(true)); if (w != null) return w; }
         const malls = (this.malls || []).filter(m => m.active !== false);
+        const meet = this._meetingSchedule(), day = ['일','월','화','수','목','금','토'];
+        const meetSet = this.currentUser?.role === 'MASTER' ? `<div class="mcard"><div class="mcard-h">주간 회의 알림</div>
+                <div class="mrow"><div class="mrow-main"><div class="mrow-t">회의 요일·시각</div><div class="mrow-s">이 시각부터 회의록이 없으면 밀린 일로 표시합니다.</div></div>
+                <div class="mrow-r"><select id="meet-weekday" class="nw-f">${day.map((x,i)=>`<option value="${i}" ${meet.weekday===i?'selected':''}>${x}요일</option>`).join('')}</select>
+                <input id="meet-time" type="time" class="nw-f" value="${meet.time}"><button class="set-btn primary" onclick="app.saveMeetingSchedule()">저장</button></div></div>
+                <div class="set-note">기본값은 월요일 11:00입니다. 회의록을 만들면 주간 성과와 회의 기본 틀이 자동으로 채워집니다.</div></div>` : '';
         return `<div class="mpane">
             <div class="mpane-top"><h2><i class="ph ph-bell-ringing"></i> 알림(텔레그램)</h2></div>
+            ${meetSet}
             <div class="mcard"><div class="mcard-h">주문 수집 끊김·0건 알림 받는 몰</div>
                 ${malls.map(m => `<div class="mrow"><div class="mrow-main"><div class="mrow-t">${this._vesc(m.label || m.mall_key)}</div>
                     <div class="mrow-s">${this._vesc(m.channel || '')}</div></div>
                     <div class="mrow-r"><span class="mpill ${m.alert_enabled === false ? 'gray' : 'green'}">${m.alert_enabled === false ? '꺼짐' : '켜짐'}</span></div></div>`).join('') || '<div class="mnone">몰이 없습니다</div>'}
                 <div class="set-note">수집이 끊기거나 주문이 0건이면 하루 한 번 텔레그램으로 알립니다. 봇·받는 방은 운영 설정(비밀값)에 있고 여기엔 보이지 않습니다.</div>
             </div></div>`;
+    }
+
+    async saveMeetingSchedule() {
+        if (this.currentUser?.role !== 'MASTER') return;
+        const weekday = Number(document.getElementById('meet-weekday')?.value), time = document.getElementById('meet-time')?.value;
+        if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6 || !/^\d{2}:\d{2}$/.test(time || '')) { this.showToast('요일과 시각을 확인해 주세요'); return; }
+        const old = this._meetingSchedule().row;
+        const patch = { title: '주간 회의', kind: 'general', recurrence_type: 'weekly', weekdays: [weekday], time_of_day: time,
+            starts_on: kstYMD(), active: true, visibility: 'all', memo: WEEKLY_MEETING_MARKER };
+        if (this._devPreviewBacklog) {
+            // 실제 DB는 creator_user_id DEFAULT auth.uid()를 채운다. 미리보기도 같은 신뢰 계약을 재현한다.
+            const row = { ...(old || { id: 'preview-meeting-routine', creator_user_id: this.currentUser.id }), ...patch };
+            this.calendarRoutines = [row, ...(this.calendarRoutines || []).filter(r => r.id !== row.id)];
+            this.showToast(`${['일','월','화','수','목','금','토'][weekday]}요일 ${time}로 저장했습니다`); this.requestRender(); return;
+        }
+        try {
+            const q = old ? this.supabase.from('calendar_routines').update(patch).eq('id', old.id) : this.supabase.from('calendar_routines').insert([patch]);
+            const { error } = await q; if (error) throw error;
+            await this.loadCalendarRoutines(); this.showToast(`${['일','월','화','수','목','금','토'][weekday]}요일 ${time}로 저장했습니다`);
+        } catch (e) { this.showToast('회의 알림 설정 저장 실패: ' + (e.message || e)); }
     }
     //  설정 카드 — 옛 설정 창(왼쪽 자기 메뉴)과 새 설정 창(설정 묶음 칸) 둘 다 이 목록을 쓴다
     _settingsCards(row, esc, role, wall, links) {
@@ -5709,6 +5772,182 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const picked = ({ orders: this.orderSel, cs: this.csSel, inventory: this.invSel })[view];
         const emptyDetail = ['orders', 'cs', 'inventory'].includes(view) && !picked;
         return `<div class="appwrap${side ? '' : ' no-appside'}${detail ? ' three' : ''}${sales3 ? ' sales3' : ''}${production3 ? ' production3' : ''}${settings3 ? ' settings3' : ''}${emptyDetail ? ' empty-detail' : ''}${sales3 && this.salesMobileDetail || production3 && this.productionMobileDetail ? ' detail' : ''}">${side}<div class="appmain">${this._syncWarnBar(view)}${inner}</div>${detail || ''}</div>`;
+    }
+    _withBacklog(view, inner) { return `${this._backlogBar(view)}${inner || ''}`; }
+    _meetingCreatorIds() {
+        const masters = (mockData.companies || []).filter(c => c.role === 'MASTER' && c.active !== false && c.status !== 'inactive')
+            .flatMap(c => [c.auth_user_id, c.user_id, c.id]);
+        if (this.currentUser?.role === 'MASTER') masters.push(this.currentUser.auth_user_id, this.currentUser.user_id, this.currentUser.id);
+        return new Set(masters.filter(Boolean).map(String));
+    }
+    _meetingSchedule() { return meetingSchedule(this.calendarRoutines || [], this._meetingCreatorIds()); }
+    _reconcileBacklogNotes(serverRows) {
+        const rows = serverRows || [], by = new Map(rows.map(n => [String(n.id), n]));
+        const cur = this._curNote?.(), typed = cur ? this._noteTyped?.() : null;
+        const ti = cur && document.getElementById('note-title');
+        const dirtyId = cur && changedFields(cur, { title: ti && ti.dataset.id === String(cur.id) ? ti.value : cur.title,
+            body: typed == null ? cur.body : bodyWithText(cur.body, typed) }) ? String(cur.id) : null;
+        const relevant = n => n?.product_id != null || String(n?.folder || '') === MEETING_FOLDER;
+        const next = [];
+        for (const local of (this.noteList || [])) {
+            if (!relevant(local)) { next.push(local); continue; }
+            const id = String(local.id), server = by.get(id);
+            if (id === dirtyId) { next.push(local); by.delete(id); continue; }
+            if (!server) continue; // 다른 탭에서 삭제됨
+            const lt = Date.parse(local.updated_at || 0) || 0, st = Date.parse(server.updated_at || 0) || 0;
+            next.push(st >= lt ? server : local); by.delete(id);
+        }
+        this.noteList = [...next, ...by.values()];
+        this._backlogNotes = rows;
+    }
+    async _fetchBacklogProjectTodos() {
+        const rows = [];
+        for (let from = 0; from < 100000; from += 1000) {
+            const { data, error } = await this.supabase.from('todos').select('*')
+                .order('id', { ascending: true }).range(from, from + 999);
+            if (error) throw error;
+            rows.push(...(data || []));
+            if ((data || []).length < 1000) return rows;
+        }
+        throw new Error('프로젝트 할 일이 100,000건을 넘어 갱신을 중단했습니다');
+    }
+    async loadBacklogData(force) {
+        // 화면 검수용 고정 자료는 실제 SNS/DB 로더가 덮어쓰면 안 된다.
+        if (this._devPreviewBacklog) { this._backlogLoaded = true; this._backlogLoading = false; this.requestRender(); return; }
+        if (this._backlogLoading || (this._backlogLoaded && !force)) return;
+        this._backlogLoading = true; this.requestRender();
+        const jobs = [];
+        if (!this._noteLoaded && !this._noteLoading && this._canMenu('notes')) jobs.push(this.loadNotes());
+        if ((force || !this._remLoaded) && !this._remLoading && this._canMenu('reminders')) jobs.push(this.loadReminders());
+        if ((force || !this._invLoaded) && !this._invLoading && this._canMenu('inventory')) jobs.push(this.loadInventory());
+        if ((force || !this._vendorsLoaded) && !this._vendorsLoading && this._canMenu('vendors')) jobs.push(this.loadVendors());
+        if ((force || !this._routinesLoaded) && !this._routinesLoading && this._canMenu('calendar')) jobs.push(this.loadCalendarRoutines());
+        if ((force || !this._csLoaded) && !this._csLoading && (this._canMenu('cs') || this._canMenu('orders'))) jobs.push(this.loadCS());
+        if (force && this._canMenu('reminders')) jobs.push((async () => {
+            try {
+                const data = await this._fetchBacklogProjectTodos();
+                const byProduct = new Map(); data.forEach(t => { if (!byProduct.has(String(t.product_id))) byProduct.set(String(t.product_id), []); byProduct.get(String(t.product_id)).push({ ...t, assignee: t.assignee_id }); });
+                // 전 페이지 성공 뒤에만 교체한다. 중간 실패·잘림이면 기존 정상본을 보존한다.
+                (mockData.products || []).forEach(p => { p.todos = byProduct.get(String(p.id)) || []; });
+                this._backlogProjectTodosError = false;
+            } catch (_e) { this._backlogProjectTodosError = true; }
+        })());
+        if (force && this._canOrderData()) jobs.push(this.loadChannelHealth());
+        if (this._canMenu('notes') && (!this._backlogNotesLoaded || force)) jobs.push((async () => {
+            const all = async make => {
+                const rows = [];
+                for (let from = 0; from < 10000; from += 1000) {
+                    const { data, error } = await make().range(from, from + 999);
+                    if (error) throw error;
+                    rows.push(...(data || []));
+                    if ((data || []).length < 1000) return rows;
+                }
+                throw new Error('밀린 일 메모가 10,000건을 넘어 판정을 중단했습니다');
+            };
+            try {
+                const [meet, season] = await Promise.all([
+                    all(() => this.supabase.from('notes').select('*').eq('folder', '회의록').order('updated_at', { ascending: false })),
+                    all(() => this.supabase.from('notes').select('*').not('product_id', 'is', null).order('updated_at', { ascending: false })),
+                ]);
+                this._reconcileBacklogNotes([...new Map([...meet, ...season].map(n => [String(n.id), n])).values()]);
+                this._backlogNotesLoaded = true; this._backlogNotesError = false;
+            } catch (_e) { this._backlogNotesError = true; this._backlogNotesLoaded = false; }
+        })());
+        if (this._canMenu('sns')) jobs.push((async () => {
+            if (!this._backlogIgLoaded || force) {
+                const [acc, media] = await Promise.all([
+                    this.supabase.from('ig_accounts').select('id,brand_id,username,active'),
+                    this.supabase.from('ig_media').select('media_id,account_id,brand_id,posted_at,fetched_at')
+                        .order('fetched_at', { ascending: false }).limit(500),
+                ]);
+                if (!acc.error && !media.error) {
+                    this.igAccounts = acc.data || [];
+                    this._backlogPosts = media.data || [];
+                    const fresh = new Set((media.data || []).filter(p => p.fetched_at && Date.now() - new Date(p.fetched_at).getTime() <= STALE_MIN.ig * 60000).map(p => String(p.account_id)));
+                    this._backlogIgStale = (this.igAccounts || []).filter(a => a.active !== false && !fresh.has(String(a.id))).map(a => String(a.id));
+                    this._backlogIgFresh = this._backlogIgStale.length === 0;
+                    this._backlogIgLoaded = true;
+                } else { this._backlogIgLoaded = false; this._backlogIgFresh = false; }
+            }
+        })());
+        await Promise.allSettled(jobs);
+        this._backlogLoaded = true; this._backlogLoading = false; this.requestRender();
+    }
+    _backlogItems() {
+        let shoot = { missing: [], upcoming: [] }; try { shoot = this._shootData(); } catch (_e) {}
+        const invRows = (this.inventory?.items || []).filter(INV.isOpItem), ic = INV.invCounts(invRows, this.orders || []);
+        let noteTodos = []; try { noteTodos = this._allNoteTodos(); } catch (_e) {}
+        let routineRows = []; try { routineRows = this._expandedRoutines(addDays(kstYMD(), -31), kstYMD()); } catch (_e) {}
+        // 전수 캐시는 최근 200개 목록의 빈칸만 메운다. 현재 목록(저장·완료 직후)이 같은 id면 반드시 이긴다.
+        const notes = [...new Map([...(this._backlogNotes || []), ...(this.noteList || [])].map(n => [String(n.id), n])).values()];
+        const notesReady = this._noteLoaded && this._backlogNotesLoaded && !this._backlogNotesError && this._ds('notes').phase !== 'failed';
+        const routinesReady = this._routinesLoaded && !this._routineSchemaMissing && !this._routineOccurrencesError;
+        const todoRows = [
+            ...this.getAllTodosWithContext().map(t => ({ ...t, _backlogSource: 'todo' })),
+            ...(this._remLoaded ? (this.remList || []).map(t => ({ ...t, _backlogSource: 'rem' })) : []),
+            ...(notesReady ? noteTodos.map(t => ({ ...t, _backlogSource: t.src || 'note' })) : []),
+        ];
+        const freshByAccount = Object.fromEntries((this.igAccounts || []).map(a => [String(a.id), !this._backlogIgStale.includes(String(a.id))]));
+        const rows = buildBacklog({
+            shoot, shootReady: notesReady && this._remLoaded,
+            seasons: this._seasons?.() || mockData.products || [], notes, notesReady, brands: mockData.brands || [],
+            igAccounts: this.igAccounts || [], posts: this._backlogPosts || [], feedLoaded: !!this._backlogIgLoaded,
+            feedError: !this._backlogIgLoaded, feedFresh: this._backlogIgFresh, feedFreshByAccount: freshByAccount,
+            inventoryCounts: { negative: invRows.filter(INV.isNeg), reorder: ic.reorderRows || [] }, inventoryReady: !!this._invLoaded,
+            meetingSchedule: this._meetingSchedule(), routinesReady,
+            todos: todoRows, todosReady: true,
+            routineRows, cs: this.csList || [], csReady: !!this._csLoaded && !this._csDenied,
+            vendors: this.vendors || [], vendorsReady: !!this._vendorsLoaded,
+            channelHealth: this.chanHealth || [], channelReady: !this._chErr,
+            sourceErrors: { 메모: this._canMenu('notes') && (this._backlogNotesError || this._ds('notes').phase === 'failed'), 할일: this._canMenu('reminders') && this._backlogProjectTodosError, 인스타: this._canMenu('sns') && !this._backlogIgLoaded, 캘린더회차: this._canMenu('calendar') && this._routineOccurrencesError, 수집상태: !!this._chErr },
+            viewer: this.currentUser, allowedBrandIds: [...(this._allowedBrandIds?.() || [])],
+        });
+        return rows.filter(r => r.view === 'home' || this._canMenu(r.view));
+    }
+    _backlogBar(view) {
+        if (!this.currentUser || this.currentUser.role === 'CLIENT') return '';
+        const rows = this._backlogItems(), top = rows[0], esc = s => this._vesc(s);
+        if (!rows.length) return this._backlogLoading ? '<div class="backlog-bar loading"><i class="ph ph-spinner"></i><span>밀린 일을 확인하는 중…</span></div>' : '';
+        let folded = false; try { folded = localStorage.getItem('bhas_backlog_folded') === '1'; } catch (_e) {}
+        return `<div class="backlog-bar ${esc(top.severity)}${folded ? ' folded' : ''}" data-view="${esc(view)}">
+            <button class="backlog-fold" onclick="app.toggleBacklogFold()" title="${folded ? '펼치기' : '접기'}"><i class="ph ph-caret-${folded ? 'down' : 'up'}"></i></button>
+            <span class="backlog-count">밀린 일 ${rows.length}</span><button class="backlog-top" onclick="app.goBacklog('${esc(top.id)}')"><b>${esc(top.title)}</b><small>${esc(top.detail)}</small></button>
+            <button class="backlog-all" onclick="app.openBacklog()">전체 보기</button></div>`;
+    }
+    toggleBacklogFold() { let v = false; try { v = localStorage.getItem('bhas_backlog_folded') !== '1'; localStorage.setItem('bhas_backlog_folded', v ? '1' : '0'); } catch (_e) {} this.requestRender(); }
+    openBacklog() {
+        const rows = this._backlogItems(), c = document.getElementById('global-modal-container'); if (!c) return;
+        const esc = s => this._vesc(s);
+        c.innerHTML = `<div class="modal-content backlog-drawer"><div class="hk-top"><div><b>밀린 일 ${rows.length}</b><small>닫아도 없어지지 않습니다. 일을 끝내면 자동으로 사라집니다.</small></div><button class="fi-x" onclick="app.closeGlobalModal()">×</button></div>
+            <div class="backlog-list">${rows.map(r => `<button class="backlog-row ${esc(r.severity)}" onclick="app.closeGlobalModal();app.goBacklog('${esc(r.id)}')"><i class="ph ph-warning-circle"></i><span><b>${esc(r.title)}</b><small>${esc(r.detail)}</small></span><i class="ph ph-caret-right"></i></button>`).join('') || '<div class="mnone">밀린 일이 없습니다</div>'}</div></div>`;
+        c.style.display = 'flex';
+    }
+    goBacklog(id) {
+        const r = this._backlogItems().find(x => x.id === id); if (!r) { this.showToast('이미 처리되어 목록에서 사라졌습니다'); return; }
+        if (r.action === 'meeting') return this.createWeeklyMeeting();
+        if (r.view === 'notes') {
+            if (r.season) {
+                const sea = (this._seasons?.() || []).find(p => String(p.id) === String(r.ref));
+                const brand = (mockData.brands || []).find(b => String(b.id) === String(sea?.brand_id));
+                this.noteFolder = 'f:' + (brand?.name || '공용'); this.noteSea = String(r.ref); this.noteSel = null; this.noteListSheet = true;
+                this.switchView('notes'); return;
+            }
+            if (r.ref) {
+                const old = (this._backlogNotes || []).find(n => String(n.id) === String(r.ref));
+                if (old && !(this.noteList || []).some(n => String(n.id) === String(old.id))) this.noteList = [old, ...(this.noteList || [])];
+                this.findGo('notes', r.ref); return;
+            }
+        }
+        if (r.view === 'reminders' && r.ref) {
+            this.remList2 = 'all'; this.remQ = ''; this.remPick = `${r.source || 'rem'}:${r.ref}`; this.remMobileDetail = true;
+            this.switchView('reminders'); return;
+        }
+        if (r.view === 'sns') { this.snsMode = 'posts'; this.snsPick = null; }
+        if (r.view === 'calendar' && r.date) { this._calCursor = r.date; this.calDay = r.date; }
+        if (r.view === 'inventory') this.invSel = r.ref || null;
+        if (r.view === 'cs') this.csSel = r.ref || null;
+        if (r.view === 'vendors') this.venSel = r.ref || null;
+        this.switchView(r.view || 'home');
     }
     //  C4. 수집이 끊겨도 아무도 모르던 걸 맨 위에 띄운다.
     //  키디키디는 2026-03-10 이후 주문이 안 들어오는데 화면 어디에도 표시가 없었다.
@@ -8410,6 +8649,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     //  posts_delta/stories_delta = 직전 기록 이후 올린 개수 → ISO주 합산 = 주간 지표.
     // ============================================================
     async loadIG() {
+        if (this._devPreviewBacklog) { this._igLoaded = true; this._igLoading = false; this.requestRender(); return; }
         this._igLoading = true;
         const run = async () => {
             const [accRes, snapRes] = await Promise.all([
@@ -10812,6 +11052,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             let body = '';
             try { body = this.renderSubView(products) || ''; }
             catch (e) { body = `<div style="padding:2rem;color:#ef4444">화면을 그리지 못했습니다: ${esc(String(e && e.message || e))}</div>`; }
+            body = this._withBacklog(w.view, body);
             if (one) return `<section class="macwin lg one" id="${w.id}" style="z-index:5">
                 <header class="macwin-bar one-bar"><b>${esc(this._macWinTitle(w.view))}</b></header>
                 <div class="macwin-body">${body}</div>
@@ -10839,7 +11080,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         this.currentView = prevView;
         // 바탕화면 = 홈 대시보드. 여기 블록을 누르면 switchView 를 타고 창이 열린다.
         let deskboard = '';
-        try { deskboard = (one && shown.length) ? '' : (this._devPreviewContacts || this._devPreviewCRM || this._devPreviewReminders || this._devPreviewSales3 || this._devPreviewProduction3 || this._devPreviewDocuments3) ? '' : (this.renderHome(products) || ''); }
+        try { deskboard = (one && shown.length) ? '' : (this._devPreviewContacts || this._devPreviewCRM || this._devPreviewReminders || this._devPreviewSales3 || this._devPreviewProduction3 || this._devPreviewDocuments3) ? '' : this._withBacklog('home', this.renderHome(products) || ''); }
         catch (e) { deskboard = `<div style="padding:2rem;color:#ef4444">바탕화면을 그리지 못했습니다: ${esc(String(e && e.message || e))}</div>`; }
         const dock = this.MAC_DOCK.filter(d => !d.tool && (d.launcher || this._viewAllowed(d.id))).map(d => {
             const open = d.launcher ? false : (d.desktop ? !this.wins.some(w => !w.min) : this._winOf(d.id));
@@ -10965,6 +11206,11 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         } catch (e) { this._noteLoaded = true; }   // 실패는 화면 상태 카드가 알린다(원문 오류는 숨김)
         this._noteLoading = false; this.requestRender();
     }
+    _syncBacklogNote(row, remove = false) {
+        if (!row?.id) return;
+        const id = String(row.id), rest = (this._backlogNotes || []).filter(n => String(n.id) !== id);
+        this._backlogNotes = remove ? rest : [row, ...rest];
+    }
     _noteScopeOf(folderKey) {
         if (folderKey === 'private') return { scope: 'private', owner: this._me(), folder: '개인', product_id: null };
         if ((folderKey || '').startsWith('pf:'))
@@ -11005,6 +11251,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         const patch = changedFields(n, { title: t, body: b });
         if (!patch) return;
         Object.assign(n, patch); n.updated_at = new Date().toISOString();
+        this._syncBacklogNote(n);
         try {
             const { error } = await this.supabase.from('notes').update(patch).eq('id', n.id);
             if (error) throw error;
@@ -11247,6 +11494,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             if (error) throw error;
             if (!data || !data.length) { this.showToast('권한이 없어 지우지 못했습니다'); return; }
             this.noteList = this.noteList.filter(x => x.id !== n.id); this.noteSel = this.noteList[0]?.id || null;
+            this._syncBacklogNote(n, true);
             this.requestRender();
         } catch (e) { this.showToast('삭제 실패(개인 메모 또는 마스터만 가능): ' + (e.message || e)); }
     }
@@ -17487,11 +17735,12 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             ]);
             if (rr.error) throw rr.error;
             this.calendarRoutines = rr.data || [];
-            this.routineOccurrences = oo.error ? [] : (oo.data || []);
+            this._routineOccurrencesError = !!oo.error;
+            this.routineOccurrences = oo.error ? (this.routineOccurrences || []) : (oo.data || []);
             this._routinesLoaded = true; this._routineSchemaMissing = false;
         } catch (e) {
             this.calendarRoutines = []; this.routineOccurrences = [];
-            this._routinesLoaded = true; this._routineSchemaMissing = true;
+            this._routinesLoaded = true; this._routineSchemaMissing = true; this._routineOccurrencesError = true;
         }
         this._routinesLoading = false; this.requestRender();
     }
@@ -19112,6 +19361,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     //  자사 게시물(own)·리뷰·언급(review) — 동종업계 뉴스(loadNews)는 이 종류를 안 받아와서 이 화면이 늘 0건이었다
     _snsPostRows(kind) { return ((this._snsPosts || {})[kind]) || []; }
     async loadSnsPosts(force) {
+        if (this._devPreviewBacklog) { this._snsPosts.loaded = true; this._snsPosts.loading = false; this.requestRender(); return; }
         const st = this._snsPosts = this._snsPosts || { own: [], review: [], loaded: false, err: null, loading: false };
         if (st.loading || (st.loaded && !st.err && !force)) return;
         st.loading = true; st.err = null; this.requestRender();
