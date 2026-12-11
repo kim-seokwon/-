@@ -94,3 +94,15 @@ test('주문 자동 재시도는 일시 실패만 2회이고 권한 오류는 �
   assert.doesNotMatch(loadSrc, /스키마 설치 필요할 수 있음/);
   assert.match(loadSrc, /잠시 후 자동으로 다시 시도합니다/);
 });
+
+test('홈 첫 주문 조회는 화면에 필요한 칸만 받고 큰 raw 원문을 제외한다', () => {
+  const loadSrc = main.slice(main.indexOf('    async loadOrders() {'), main.indexOf('\n    // 홈', main.indexOf('    async loadOrders() {')));
+  assert.match(loadSrc, /const ORDER_BOOT_COLS = '/);
+  assert.match(loadSrc, /\.select\(ORDER_BOOT_COLS\)/);
+  assert.doesNotMatch(loadSrc, /\.select\('\*'\)/);
+  const cols = loadSrc.match(/const ORDER_BOOT_COLS = '([^']+)'/)?.[1]?.split(',') || [];
+  for (const key of ['id', 'channel', 'mall_key', 'order_id', 'order_date', 'buyer_name', 'receiver_name', 'receiver_phone', 'receiver_zipcode', 'receiver_address', 'pay_amount', 'channel_status', 'op_status', 'status', 'courier', 'invoice_no', 'memo', 'order_amount', 'actual_paid_amount', 'refund_amount', 'refunded_at', 'fin_order_amount', 'fin_unpaid']) {
+    assert.ok(cols.includes(key), `필수 주문 칸 누락: ${key}`);
+  }
+  assert.ok(!cols.includes('raw'));
+});

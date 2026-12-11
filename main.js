@@ -15625,8 +15625,11 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         const aggP = this._reloadSalesAgg(true);
         this.requestRender();
         try {
+            // 홈·전역찾기·재고 요약이 쓰는 주문 500건. raw(JSON 원문, 주문당 약 13KB)는
+            // 화면이 쓰지 않는 큰 칸이고 op_status/fin_*가 같은 판정을 보존하므로 첫 로드에서 제외한다.
+            const ORDER_BOOT_COLS = 'id,channel,mall_key,order_id,order_date,buyer_name,receiver_name,receiver_phone,receiver_zipcode,receiver_address,pay_amount,channel_status,op_status,status,courier,invoice_no,memo,collected_at,shipped_at,order_amount,actual_paid_amount,refund_amount,refunded_at,fin_order_amount,fin_unpaid,fin_is_return,fin_return_done';
             const { data: ordersData, error } = await this.supabase.from('channel_orders')
-                .select('*').order('order_date', { ascending: false }).limit(500);
+                .select(ORDER_BOOT_COLS).order('order_date', { ascending: false }).limit(500);
             if (error) throw error;
             const list = ordersData || [];
             const [items] = await Promise.all([
