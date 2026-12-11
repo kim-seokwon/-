@@ -3321,7 +3321,7 @@ class BhasApp {
         const recentCompact = ordersPending
             ? '<div class="home-orders-state"><i class="ph ph-spinner"></i> 주문을 불러오는 중…</div>'
             : ordersFailed
-                ? '<div class="home-orders-state failed">주문을 불러오지 못했습니다. 0건이 아닙니다. <button onclick="app.loadOrders()">다시 불러오기</button></div>'
+                ? '<div class="home-orders-state failed">주문을 불러오지 못했습니다. 0건이 아닙니다. <button onclick="app.retryOrders()">다시 불러오기</button></div>'
                 : recentRows || '<div style="color:var(--text-muted);font-size:0.8rem;padding:10px 0">주문 없음</div>';
 
         // ── 모든 일정 한 벌 — 할 일·메모 체크·생산 작업·시즌 마감 ──
@@ -3522,7 +3522,7 @@ class BhasApp {
             <section class="home-mode-pane" data-pane="sales"${homeMode === 'sales' ? ' data-cur' : ''}${this._ordersDenied ? ' data-denied' : ''}>
             <!-- 매출 홈(11-24 사장님): 왼쪽 = KPI / 채널 막대 + 브랜드 비율 나란히 · 오른쪽 = 최근 주문이 왼쪽 두 줄 높이를 꽉 채운다 -->
 ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var(--text-muted);font-size:0.85rem">권한 없음 — 주문·매출 메뉴가 꺼진 계정입니다. 필요하면 관리자에게 요청하세요.</div>' : ''}
-${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했습니다.</b><span>현재 빈칸은 0원·0건이 아닙니다.</span><button onclick="app.loadOrders()">다시 불러오기</button></div>' : ''}
+${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했습니다.</b><span>현재 빈칸은 0원·0건이 아닙니다.</span><button onclick="app.retryOrders()">다시 불러오기</button></div>' : ''}
             <div class="home-sales-board">
                 <div class="home-sales-head">${sectionHead('ph-chart-line-up', '이번 달 실적', `${mm}월 1일~오늘(${todayStr}) · 주문일 기준 실결제 · ${syncBadge}`)}</div>
                 <div class="hk-grid hk-grid5 home-sales-kpis">
@@ -15595,6 +15595,23 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         return list.map(o => ({ ...o, items: byOrder[o.id] || [] }));
     }
 
+    _scheduleOrdersRetry(error) {
+        // 로그인·권한 문제는 반복해도 나아지지 않는다. 일시 통신·DB 지연만 두 번 자동 재시도한다.
+        if (/JWT|not authenticated|expired|PGRST301|401|403|permission|row-level security/i.test(String(error?.message || error || ''))) return false;
+        const n = Number(this._ordersRetryN) || 0;
+        if (n >= 2) return false;
+        this._ordersRetryN = n + 1;
+        clearTimeout(this._ordersRetryT);
+        this._ordersRetryT = setTimeout(() => {
+            this._ordersRetryT = null;
+            if (this._ordersError && !this._ordersLoading) this.loadOrders();
+        }, n ? 6000 : 2000);
+        return true;
+    }
+    retryOrders() {
+        clearTimeout(this._ordersRetryT); this._ordersRetryT = null; this._ordersRetryN = 0;
+        return this.loadOrders();
+    }
     async loadOrders() {
         //  주문 자료 메뉴가 하나도 없으면 부르지 않는다(서버도 0행) — 홈 카드는 '권한 없음'
         if (!this._canOrderRows()) { this.orders = []; this._ordersLoaded = true; this._ordersDenied = true; this._salesAggReady = true; this.requestRender(); return; }
@@ -15621,14 +15638,18 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             this.orders = list.map(o => ({ ...o, items: byOrder[o.id] || [] }));
             this._ordersLoaded = true;
             this._ordersError = null;
+            this._ordersRetryN = 0; clearTimeout(this._ordersRetryT); this._ordersRetryT = null;
             this._dataLoadedAt = Date.now();
             this._loadNewRepeat();   // 홈 주문건수 신규/재구매 — 기다리지 않음(끝나면 다시 그림)
         } catch (e) {
-            this.showToast('주문을 불러오지 못했습니다. (스키마 설치 필요할 수 있음)');
             this._ordersError = e || new Error('orders load failed');
             // 새로고침 실패는 직전 정상본을 지우지 않는다. 첫 로드라 정상본이 없을 때만 빈 배열이다.
             if (!hadGood) this.orders = [];
             this._ordersLoaded = true;
+            const retrying = !hadGood && this._scheduleOrdersRetry(this._ordersError);
+            this.showToast(retrying
+                ? '주문을 불러오지 못했습니다. 잠시 후 자동으로 다시 시도합니다.'
+                : '주문을 불러오지 못했습니다. 화면의 다시 불러오기를 눌러 주세요.');
         }
         this._ordersLoading = false;
         this.requestRender();

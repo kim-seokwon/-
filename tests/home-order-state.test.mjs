@@ -19,6 +19,7 @@ const failingCtx = previous => ({
   _ordersLoading: false,
   _canOrderRows: () => true,
   _reloadSalesAgg: async () => {},
+  _scheduleOrdersRetry: () => false,
   requestRender() {},
   showToast() {},
   supabase: {
@@ -68,4 +69,28 @@ test('밀린 일 띠는 접기 없이 전체 보기만 남긴다', () => {
   assert.match(bar, />전체 보기<\/button>/);
   assert.doesNotMatch(bar, /backlog-fold|toggleBacklogFold|bhas_backlog_folded|접기|펼치기/);
   assert.doesNotMatch(css, /\.backlog-fold|\.backlog-bar\.folded/);
+});
+
+test('주문 자동 재시도는 일시 실패만 2회이고 권한 오류는 반복하지 않는다', () => {
+  const schedule = method('_scheduleOrdersRetry');
+  const timers = [];
+  const oldSet = globalThis.setTimeout;
+  const oldClear = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  globalThis.clearTimeout = () => {};
+  try {
+    const ctx = { _ordersError: new Error('timeout'), _ordersLoading: false, loadOrders() {} };
+    assert.equal(schedule.call(ctx, ctx._ordersError), true);
+    assert.equal(schedule.call(ctx, ctx._ordersError), true);
+    assert.equal(schedule.call(ctx, ctx._ordersError), false);
+    assert.deepEqual(timers.map(t => t.ms), [2000, 6000]);
+    assert.equal(schedule.call({ loadOrders() {} }, new Error('permission denied')), false);
+    assert.equal(schedule.call({ loadOrders() {} }, new Error('401 JWT expired')), false);
+  } finally {
+    globalThis.setTimeout = oldSet;
+    globalThis.clearTimeout = oldClear;
+  }
+  const loadSrc = main.slice(main.indexOf('    async loadOrders() {'), main.indexOf('\n    // 홈', main.indexOf('    async loadOrders() {')));
+  assert.doesNotMatch(loadSrc, /스키마 설치 필요할 수 있음/);
+  assert.match(loadSrc, /잠시 후 자동으로 다시 시도합니다/);
 });
