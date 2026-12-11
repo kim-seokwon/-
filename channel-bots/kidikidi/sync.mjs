@@ -59,7 +59,9 @@ async function login(browser) {
     await d.dismiss().catch(() => {});
   });
   page.on('response', async res => {
-    if (res.request().method() !== 'POST' || !/\/(login|otp|[^/]*certif)/i.test(new URL(res.url()).pathname)) return;
+    //  OTP 인증은 GET /s/auth/otp/cert/api — 그 응답의 loginResultCode(예: FAILED_PASSWORD_EXPIRATION)가 최종 판정이라 같이 잡는다(12-11)
+    const path = new URL(res.url()).pathname, m = res.request().method();
+    if (!((m === 'POST' && /\/(login|otp|[^/]*certif)/i.test(path)) || (m === 'GET' && /\/otp\/cert/i.test(path)))) return;
     try {
       const j = await res.json();
       const d = j && j.data || {};

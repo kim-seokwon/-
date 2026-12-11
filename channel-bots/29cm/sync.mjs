@@ -92,6 +92,8 @@ async function login(page, acct) {
     const title = await page.title().catch(() => '');
     const bodyTxt = (await page.evaluate(() => document.body.innerText).catch(() => '')).slice(0, 400);
     console.error(`[29cm] 2차인증 화면 미도달. title="${title}" body="${bodyTxt.replace(/\n/g, ' ')}"`);
+    //  사이트가 '아이디 또는 비밀번호가 일치하지 않습니다' 라고 답하면 원인이 확정이다 — 비번 갱신 필요(12-10 2번 계정)
+    if (/비밀번호가 일치하지 않습니다/.test(bodyTxt)) throw new Error(`비밀번호 불일치 — 시크릿 CM29_PW${acct.n} 갱신 필요(5회 실패 시 30분 잠김)`);
     throw new Error('로그인 후 2차인증 화면에 도달하지 못함');
   }
   console.log('[29cm] 2차인증 화면 도달');

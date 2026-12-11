@@ -300,16 +300,24 @@ Deno.test("C④' 주체 확인이 다른 계정 id 를 돌려주거나 요청이
   }
 });
 
-Deno.test("C⑤ 190·10·500 은 조회 불가가 아니다 — failed 유지 · 주체 확인 안 함", async () => {
+Deno.test("C⑤ 190·500 은 조회 불가가 아니다 — failed 유지 · 주체 확인 안 함 (#10 은 아래 앱 권한 테스트)", async () => {
   const errs: Record<string, { status: number; body: unknown }> = {
     t190: { status: 400, body: { error: { code: 190, message: "Error validating access token" } } },
-    p10: { status: 400, body: { error: { code: 10, message: "Application does not have permission for this action" } } },
     s500: { status: 500, body: { error: { code: 1, message: "An unknown error has occurred" } } },
   };
-  const db = new FakeDb({ competitors: [comp("c1", "aaa"), comp("c2", "t190"), comp("c3", "p10"), comp("c4", "s500")] });
+  const db = new FakeDb({ competitors: [comp("c1", "aaa"), comp("c2", "t190"), comp("c4", "s500")] });
   const { fetch, calls } = fakeFetch((url) => isSelf(url) ? SELF_OK : errs[handleOf(url)] || okRoute(url));
   const r = await syncCompetitors({ db, fetch, token: TOKEN, igUserId: "OURIG", now: NOW, sleep: noSleep });
-  assertEquals([r.ok, r.unreachable.length, r.failed.map((f) => f.handle).sort(), r.self_checked], [1, 0, ["p10", "s500", "t190"], false]);
+  assertEquals([r.ok, r.unreachable.length, r.failed.map((f) => f.handle).sort(), r.self_checked], [1, 0, ["s500", "t190"], false]);
   assertEquals(calls.filter(isSelf).length, 0);
   assertEquals(db.t("sync_log")[0].result, "partial");
+});
+
+Deno.test("앱 권한 없음(#10): 첫 응답에서 멈추고 app_permission·사유를 남긴다, 나머지는 미룬다", async () => {
+  const db = new FakeDb({ competitors: ["a", "b", "c"].map((h, i) => comp(`c${i}`, h)) });
+  const { fetch, calls } = fakeFetch(() => ({ status: 400, body: { error: { code: 10, message: "(#10) Application does not have permission for this action" } } }));
+  const r = await syncCompetitors({ db, fetch, token: TOKEN, igUserId: "OURIG", now: NOW, sleep: noSleep });
+  assertEquals(calls.filter((u) => /business_discovery/.test(u)).map(handleOf), ["a"]);
+  assertEquals([r.ok, r.app_permission, r.deferred, r.failed.length, r.unreachable.length], [0, true, 2, 1, 0]);
+  assertEquals(/앱 권한 없음\(#10\)/.test(r.failed[0].reason), true);
 });

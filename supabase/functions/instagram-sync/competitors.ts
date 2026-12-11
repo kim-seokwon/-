@@ -31,7 +31,7 @@ export type Competitor = { id: string; handle: string; name: string; ig_business
 export type Failure = { handle: string; reason: string };
 export type CompetitorResult = {
   dry_run: boolean; active: number; skipped_today: number; tried: number; ok: number;
-  posts: number; failed: Failure[]; unreachable: Failure[]; skipped_unreachable: number; account_check: boolean; self_checked: boolean; rate_limited: boolean; deferred: number;
+  posts: number; failed: Failure[]; unreachable: Failure[]; skipped_unreachable: number; account_check: boolean; self_checked: boolean; rate_limited: boolean; app_permission: boolean; deferred: number;
   planned?: { competitor_snapshots: number; news_items: number };
 };
 
@@ -90,7 +90,7 @@ export async function syncCompetitors(o: {
   const today = o.today || kstDate(now);
   const sleep = o.sleep || ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const dry = !!o.dryRun;
-  const res: CompetitorResult = { dry_run: dry, active: 0, skipped_today: 0, tried: 0, ok: 0, posts: 0, failed: [], unreachable: [], skipped_unreachable: 0, account_check: false, self_checked: false, rate_limited: false, deferred: 0 };
+  const res: CompetitorResult = { dry_run: dry, active: 0, skipped_today: 0, tried: 0, ok: 0, posts: 0, failed: [], unreachable: [], skipped_unreachable: 0, account_check: false, self_checked: false, rate_limited: false, app_permission: false, deferred: 0 };
   if (dry) res.planned = { competitor_snapshots: 0, news_items: 0 };
 
   const { data: list, error: le } = await o.db.from("competitors").select("id, handle, name, ig_business_id").eq("active", true).order("handle");
@@ -140,6 +140,14 @@ export async function syncCompetitors(o: {
     if (status === 429 || (j.error && DISCOVERY.RATE_CODES.includes(Number(j.error.code)))) {
       res.failed.push({ handle: c.handle, reason: scrub(`호출 한도: ${j.error?.message || status}`, o.token) });
       res.rate_limited = true;
+      res.deferred += todo.length - i - 1;
+      break;
+    }
+    //  #10 'Application does not have permission' 은 핸들 문제가 아니라 Meta 앱 권한 문제(11-19~ 50개 전부 같은 답).
+    //  나머지를 불러도 같은 답이라 멈추고 app_permission 으로 올린다 — 사람이 앱 대시보드에서 풀어야 한다.
+    if (j.error && Number(j.error.code) === 10) {
+      res.failed.push({ handle: c.handle, reason: scrub(`앱 권한 없음(#10) — Meta 앱 설정 확인 필요: ${j.error.message ?? ""}`, o.token) });
+      res.app_permission = true;
       res.deferred += todo.length - i - 1;
       break;
     }
