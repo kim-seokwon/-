@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+const method = name => {
+  const m = new RegExp(`\\n    (async )?${name}\\(`).exec(main);
+  assert.ok(m, `${name} 없음`);
+  const a = m.index + 1;
+  const b = main.indexOf('\n    }\n', a) + 6;
+  return eval(`(${main.slice(a, b).trim().replace(new RegExp(`^(async )?${name}\\(`), (_, as) => `${as || ''}function ${name}(`)})`);
+};
+
+const failingCtx = previous => ({
+  orders: previous,
+  _ordersLoaded: Array.isArray(previous),
+  _ordersLoading: false,
+  _canOrderRows: () => true,
+  _reloadSalesAgg: async () => {},
+  requestRender() {},
+  showToast() {},
+  supabase: {
+    from: () => ({
+      select() { return this; },
+      order() { return this; },
+      async limit() { return { data: null, error: new Error('주문 API 실패') }; },
+    }),
+  },
+});
+
+test('주문 첫 조회 실패는 0건이 아니라 실패 상태로 남긴다', async () => {
+  const loadOrders = method('loadOrders');
+  const ctx = failingCtx(undefined);
+  await loadOrders.call(ctx);
+  assert.equal(ctx._ordersLoaded, true);
+  assert.equal(ctx._ordersLoading, false);
+  assert.match(ctx._ordersError.message, /주문 API 실패/);
+  assert.deepEqual(ctx.orders, []);
+});
+
+test('새로고침 실패는 직전 정상 주문을 지우지 않는다', async () => {
+  const loadOrders = method('loadOrders');
+  const old = [{ id: 'old-good' }];
+  const ctx = failingCtx(old);
+  await loadOrders.call(ctx);
+  assert.equal(ctx.orders, old);
+  assert.ok(ctx._ordersError);
+});
+
+test('홈은 준비·실패를 0원·0건과 구분하고 재시도를 제공한다', () => {
+  assert.match(main, /const ordersPending = !this\._ordersLoaded/);
+  assert.match(main, /const ordersFailed = !!this\._ordersError/);
+  assert.match(main, /주문을 불러오지 못했습니다\. 0건이 아닙니다/);
+  assert.match(main, /monthOrdersText = \(ordersPending \|\| ordersFailed\) \? '…'/);
+  assert.match(main, /현재 빈칸은 0원·0건이 아닙니다/);
+  assert.match(main, /const orderCountF = n => summaryUnavailable \? '—'/);
+  assert.match(main, /매출 집계 확인 필요/);
+  assert.match(css, /\.home-orders-state\.failed/);
+  assert.match(css, /\.home-load-failed/);
+});
+
+test('밀린 일 띠는 접기 없이 전체 보기만 남긴다', () => {
+  const a = main.indexOf('    _backlogBar(view) {');
+  const b = main.indexOf('    openBacklog() {', a);
+  const bar = main.slice(a, b);
+  assert.match(bar, />전체 보기<\/button>/);
+  assert.doesNotMatch(bar, /backlog-fold|toggleBacklogFold|bhas_backlog_folded|접기|펼치기/);
+  assert.doesNotMatch(css, /\.backlog-fold|\.backlog-bar\.folded/);
+});

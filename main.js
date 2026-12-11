@@ -3222,7 +3222,12 @@ class BhasApp {
         const sumBetween = (from, to) => revOrders.filter(o => { const d = localYMD(o.order_date); return d >= from && d <= to; }).reduce((s, o) => s + Number(o.pay_amount || 0), 0);
         const hasFinancial = financialDaily.length > 0;
         //  재무 일집계는 첫 화면을 막지 않고 뒤에서 받는다(A3). 받는 중엔 최신 500건 폴백 숫자 대신 '…'.
-        const finWait = !hasFinancial && !!this._finLoading;
+        // 주문·재무 조회가 아직 안 끝났거나 실패한 것은 0원·0건이 아니다.
+        // 예전에는 loadOrders 실패가 orders=[]로만 남아 실제 주문이 있어도 '주문 없음'·0원으로 그려졌다.
+        const ordersPending = !this._ordersLoaded || (!!this._ordersLoading && !(this.orders || []).length);
+        const ordersFailed = !!this._ordersError && !(this.orders || []).length;
+        const summaryUnavailable = (ordersPending || ordersFailed) && !this.salesAggData;
+        const finWait = !hasFinancial && (!!this._finLoading || ordersPending || ordersFailed);
         const wonF = v => finWait ? '…' : won(v);
         const todayFinancial = financialFor(todayStr, todayStr);
         const weekFinancial = financialFor(localYMD(weekAgo), todayStr);
@@ -3293,7 +3298,7 @@ class BhasApp {
 
         // ── 최근 주문 표 (브랜드·주문내용·가격·채널·고객명) ──
         const stateLabel = { pre: '배송전', shipping: '배송중', done: '배송완료', cancel: '취소', return: '반품', exchange: '교환' };
-        const recentCompact = (this.orders || []).slice(0, 12).map((o, _oi) => {
+        const recentRows = (this.orders || []).slice(0, 12).map((o, _oi) => {
             const ch = channelOf(o), br = brandOf(o) || '-', bcol = brandColor[br] || CHCOL[ch] || '#6366f1', ccol = CHCOL[ch] || '#6366f1';
             const stt = this._orderState(o);
             const _od = o.order_date ? new Date(o.order_date) : null;
@@ -3312,7 +3317,12 @@ class BhasApp {
                 <span class="home-order-product" title="${this._vesc(this._orderItemsSummary(o))}">${this._vesc(this._orderItemsSummary(o))}</span>
                 <span class="home-order-price">${this._orderPriceHtml(o)}</span>
             </div>`;
-        }).join('') || '<div style="color:var(--text-muted);font-size:0.8rem;padding:10px 0">주문 없음</div>';
+        }).join('');
+        const recentCompact = ordersPending
+            ? '<div class="home-orders-state"><i class="ph ph-spinner"></i> 주문을 불러오는 중…</div>'
+            : ordersFailed
+                ? '<div class="home-orders-state failed">주문을 불러오지 못했습니다. 0건이 아닙니다. <button onclick="app.loadOrders()">다시 불러오기</button></div>'
+                : recentRows || '<div style="color:var(--text-muted);font-size:0.8rem;padding:10px 0">주문 없음</div>';
 
         // ── 모든 일정 한 벌 — 할 일·메모 체크·생산 작업·시즌 마감 ──
         const allDue = this._allDated();
@@ -3394,6 +3404,7 @@ class BhasApp {
         //  this.orders 는 최신 500건뿐이라 한 달 주문이 500건을 넘으면 잘린다 → 이번달 전량 집계(_loadNewRepeat)가 있으면 그 수를 쓴다.
         const nr = (this._newRepeat && this._newRepeat.monthKey === monthKey) ? this._newRepeat : null;
         const monthOrdersCnt = nr ? nr.total : monthRev.length;
+        const monthOrdersText = (ordersPending || ordersFailed) ? '…' : monthOrdersCnt.toLocaleString();
         const pct = n => monthOrdersCnt ? Math.round(n / monthOrdersCnt * 100) : 0;
         const nrRows = nr ? [['└ 신규', `${nr.neu.toLocaleString()}건 · ${pct(nr.neu)}%`], ['└ 재구매', `${nr.rep.toLocaleString()}건 · ${pct(nr.rep)}%`], ...(nr.unk ? [['└ 미분류', `${nr.unk.toLocaleString()}건`]] : [])] : [];
         const nrNote = nr ? '<div style="margin-top:6px;color:var(--text-muted);font-size:0.73rem">신규=첫 주문 · 재구매=이전 주문 이력 있음(전체 기간, 취소·반품 제외) · 고객 구분은 수령인 전화 → 주문자명 → 수령인명</div>' : '';
@@ -3420,7 +3431,7 @@ class BhasApp {
         const chanMaxT = Math.max(1, ...CHAN_FIXED.map(chanTot));
         const chanWithSales = CHAN_FIXED.filter(c => chanTot(c) > 0);
         const chanWithoutSales = CHAN_FIXED.filter(c => chanTot(c) <= 0);
-        const chanStacked = chanWithSales.map(c => { const total = chanTot(c); const segs = Object.entries(chanBrand[c]).sort((a, b) => b[1] - a[1]).map(([b, v]) => `<div style="width:${(v / total * 100).toFixed(1)}%;background:${brandColor[b] || '#94a3b8'}" title="${this._vesc(b)} ${won(v)}원"></div>`).join(''); return `<div onclick="app.switchView('sales')" style="margin-bottom:0.55rem;cursor:pointer">
+        const chanStacked = summaryUnavailable ? '<div class="home-orders-state">매출 집계를 불러오는 중이거나 실패했습니다.</div>' : chanWithSales.map(c => { const total = chanTot(c); const segs = Object.entries(chanBrand[c]).sort((a, b) => b[1] - a[1]).map(([b, v]) => `<div style="width:${(v / total * 100).toFixed(1)}%;background:${brandColor[b] || '#94a3b8'}" title="${this._vesc(b)} ${won(v)}원"></div>`).join(''); return `<div onclick="app.switchView('sales')" style="margin-bottom:0.55rem;cursor:pointer">
             <div style="display:flex;justify-content:space-between;gap:8px;font-size:0.81rem;margin-bottom:3px"><span style="font-weight:600;color:var(--text-main)">${c}</span><span style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--text-main)">${won(total)}원</span></div>
             <div style="height:9px;border-radius:5px;background:rgba(148,163,184,0.14);overflow:hidden"><div style="height:100%;width:${Math.max(3, total / chanMaxT * 100)}%;border-radius:5px;overflow:hidden;display:flex">${segs}</div></div>
         </div>`; }).join('') + (chanWithoutSales.length ? `<div class="home-zero-channels">매출 없음: ${chanWithoutSales.join(' · ')}</div>` : '');
@@ -3430,16 +3441,17 @@ class BhasApp {
         //  ① 미처리만: 배송 전·배송 중(주문 전체 기간) + 열린 CS(교환·반품 처리 중 / 환불 대기). 이번 달 교환·환불 완료는 실적 쪽.
         const _csWait = this._csLoaded ? null : '불러오는 중';
         const _csB = csOpenBreakdown(this.csList);
+        const orderCountF = n => summaryUnavailable ? '—' : n.toLocaleString();
         const statBlocks = [
-            hkCard('배송 전', stOrder.toLocaleString(), '건', '출고 전 · 송장 발번 대상', '#6366f1', "app._pop(event,'st_pre')"),
-            hkCard('배송 중', stShip.toLocaleString(), '건', '송장 등록 후 배송 중', '#06b6d4', "app._pop(event,'st_ship')"),
+            hkCard('배송 전', orderCountF(stOrder), '건', summaryUnavailable ? '주문 불러오기 확인 필요' : '출고 전 · 송장 발번 대상', '#6366f1', "app._pop(event,'st_pre')"),
+            hkCard('배송 중', orderCountF(stShip), '건', summaryUnavailable ? '주문 불러오기 확인 필요' : '송장 등록 후 배송 중', '#06b6d4', "app._pop(event,'st_ship')"),
             hkCard('교환·반품 처리 중', _csWait ? '—' : _csB.exRet.toLocaleString(), '건', _csWait || `환불 전 건 제외 · 그 외 CS(오배송·불량·수선·기타) ${_csB.other.toLocaleString()}건 별도`, '#f59e0b', "app.switchView('cs')"),
             //  ⑨ '환불 대기'(CS 목록)는 수거·검품이 끝나 환불만 남은 건. 여기는 아직 돈을 안 돌려준 열린 건 전부라 이름을 '환불 전'으로 나눈다.
             hkCard('환불 전', _csWait ? '—' : _csB.refund.toLocaleString(), '건', _csWait || `아직 환불 안 한 열린 CS(수거·검품 중 포함) · 바로 환불할 것 ${(this.csList || []).filter(t => csWaitingAt(t) === '환불 대기').length}건`, '#a855f7', "app._csGo('환불 대기')"),
         ].join('');
         // 브랜드별 매출 합계 + 비율(%)
         const brandGrand = brandArr.reduce((s, [, v]) => s + v, 0) || 1;
-        const brandTotals = brandArr.length ? brandArr.map(([b, v], i) => `<div onclick="app.switchView('sales')" style="display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid var(--card-border);font-size:0.82rem;cursor:pointer"><span style="width:9px;height:9px;border-radius:2px;background:${palette[i % palette.length]};flex-shrink:0"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this._vesc(b)}</span><b style="font-variant-numeric:tabular-nums">${won(v)}</b><span style="font-size:0.72rem;font-weight:700;color:var(--text-muted);min-width:34px;text-align:right;font-variant-numeric:tabular-nums">${Math.round(v / brandGrand * 100)}%</span></div>`).join('') : '<div style="color:var(--text-muted);font-size:0.8rem;padding:8px 0">이번달 매출 없음</div>';
+        const brandTotals = summaryUnavailable ? '<div class="home-orders-state">매출 집계 확인 필요</div>' : brandArr.length ? brandArr.map(([b, v], i) => `<div onclick="app.switchView('sales')" style="display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid var(--card-border);font-size:0.82rem;cursor:pointer"><span style="width:9px;height:9px;border-radius:2px;background:${palette[i % palette.length]};flex-shrink:0"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${this._vesc(b)}</span><b style="font-variant-numeric:tabular-nums">${won(v)}</b><span style="font-size:0.72rem;font-weight:700;color:var(--text-muted);min-width:34px;text-align:right;font-variant-numeric:tabular-nums">${Math.round(v / brandGrand * 100)}%</span></div>`).join('') : '<div style="color:var(--text-muted);font-size:0.8rem;padding:8px 0">이번달 매출 없음</div>';
         const brandPanel = panel('브랜드별 매출 <span style="font-size:0.72rem;color:var(--text-muted)">(이번달)</span>', `<div style="display:flex;justify-content:center;margin-bottom:0.4rem">${donut(brandArr, palette)}</div>${brandTotals}`);
         // 최근 주문 — 매출 개요 오른쪽의 세로 목록. 좁은 화면에서는 매출 카드 아래로 쌓인다.
         const recentList = `<div class="home-recent-list">${recentCompact}</div>`;
@@ -3510,6 +3522,7 @@ class BhasApp {
             <section class="home-mode-pane" data-pane="sales"${homeMode === 'sales' ? ' data-cur' : ''}${this._ordersDenied ? ' data-denied' : ''}>
             <!-- 매출 홈(11-24 사장님): 왼쪽 = KPI / 채널 막대 + 브랜드 비율 나란히 · 오른쪽 = 최근 주문이 왼쪽 두 줄 높이를 꽉 채운다 -->
 ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var(--text-muted);font-size:0.85rem">권한 없음 — 주문·매출 메뉴가 꺼진 계정입니다. 필요하면 관리자에게 요청하세요.</div>' : ''}
+${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했습니다.</b><span>현재 빈칸은 0원·0건이 아닙니다.</span><button onclick="app.loadOrders()">다시 불러오기</button></div>' : ''}
             <div class="home-sales-board">
                 <div class="home-sales-head">${sectionHead('ph-chart-line-up', '이번 달 실적', `${mm}월 1일~오늘(${todayStr}) · 주문일 기준 실결제 · ${syncBadge}`)}</div>
                 <div class="hk-grid hk-grid5 home-sales-kpis">
@@ -3521,7 +3534,7 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
                         ? `${mm}월 환불일 기준 · ${monthFinancial.refundN.toLocaleString()}건`
                         : `${mm}월 환불일 기준`, `교환 접수 ${stExchange.toLocaleString()}건`], '#a855f7', "app._pop(event,'k_refund')")}
                     ${kpiCard(`${mm}월 매출 ${tipHTML('net_sales', TIPS)}`, wonF(monthSales), '원', [deltaBadge(_momS ? _momS.pct : null, _momS ? _momS.label : '전월 같은 기간'), `비교: ${mm}월 1–${today.getDate()}일 vs 전월 같은 날짜 · 주문일·실결제`], '#8b5cf6', 'sales')}
-                    ${kpiCard(`${mm}월 주문 ${tipHTML('new_repeat', TIPS)}`, monthOrdersCnt.toLocaleString(), '건', [nr ? `신규 ${nr.neu.toLocaleString()} · 재구매 ${nr.rep.toLocaleString()}` : '', nr?.unk ? `미분류 ${nr.unk.toLocaleString()}` : '', `객단가 ${won(monthOrdersCnt ? Math.round(monthSales / monthOrdersCnt) : 0)}원`], '#10b981', 'orders')}
+                    ${kpiCard(`${mm}월 주문 ${tipHTML('new_repeat', TIPS)}`, monthOrdersText, '건', [ordersFailed ? '불러오기 실패 · 0건이 아님' : ordersPending ? '불러오는 중' : (nr ? `신규 ${nr.neu.toLocaleString()} · 재구매 ${nr.rep.toLocaleString()}` : ''), nr?.unk ? `미분류 ${nr.unk.toLocaleString()}` : '', (ordersPending || ordersFailed) ? '' : `객단가 ${won(monthOrdersCnt ? Math.round(monthSales / monthOrdersCnt) : 0)}원`], '#10b981', 'orders')}
                 </div>
                 <!-- 11-26 사장님: 실적 KPI는 맨 위 한 줄 전체 · 미처리 주문·CS는 그 아래 왼쪽(최근 주문 옆)
                      제목은 보드 한 줄로 빼서 최근 주문 위끝이 미처리 카드 위끝과 맞는다 -->
@@ -5908,13 +5921,10 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
         if (!this.currentUser || this.currentUser.role === 'CLIENT') return '';
         const rows = this._backlogItems(), top = rows[0], esc = s => this._vesc(s);
         if (!rows.length) return this._backlogLoading ? '<div class="backlog-bar loading"><i class="ph ph-spinner"></i><span>밀린 일을 확인하는 중…</span></div>' : '';
-        let folded = false; try { folded = localStorage.getItem('bhas_backlog_folded') === '1'; } catch (_e) {}
-        return `<div class="backlog-bar ${esc(top.severity)}${folded ? ' folded' : ''}" data-view="${esc(view)}">
-            <button class="backlog-fold" onclick="app.toggleBacklogFold()" title="${folded ? '펼치기' : '접기'}"><i class="ph ph-caret-${folded ? 'down' : 'up'}"></i></button>
+        return `<div class="backlog-bar ${esc(top.severity)}" data-view="${esc(view)}">
             <span class="backlog-count">밀린 일 ${rows.length}</span><button class="backlog-top" onclick="app.goBacklog('${esc(top.id)}')"><b>${esc(top.title)}</b><small>${esc(top.detail)}</small></button>
             <button class="backlog-all" onclick="app.openBacklog()">전체 보기</button></div>`;
     }
-    toggleBacklogFold() { let v = false; try { v = localStorage.getItem('bhas_backlog_folded') !== '1'; localStorage.setItem('bhas_backlog_folded', v ? '1' : '0'); } catch (_e) {} this.requestRender(); }
     openBacklog() {
         const rows = this._backlogItems(), c = document.getElementById('global-modal-container'); if (!c) return;
         const esc = s => this._vesc(s);
@@ -15588,8 +15598,15 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
     async loadOrders() {
         //  주문 자료 메뉴가 하나도 없으면 부르지 않는다(서버도 0행) — 홈 카드는 '권한 없음'
         if (!this._canOrderRows()) { this.orders = []; this._ordersLoaded = true; this._ordersDenied = true; this._salesAggReady = true; this.requestRender(); return; }
+        if (this._ordersLoading) return;
+        const hadGood = !!this._ordersLoaded && !this._ordersError && Array.isArray(this.orders);
         this._ordersDenied = false;
+        this._ordersError = null;
         this._ordersLoading = true;
+        if (!hadGood) this._ordersLoaded = false;
+        // 주문 원본 조회가 실패해도 매출 집계는 독립적으로 받는다.
+        const aggP = this._reloadSalesAgg(true);
+        this.requestRender();
         try {
             const { data: ordersData, error } = await this.supabase.from('channel_orders')
                 .select('*').order('order_date', { ascending: false }).limit(500);
@@ -15597,17 +15614,21 @@ ${this._ordersDenied ? '<div class="home-denied" style="padding:1.2rem;color:var
             const list = ordersData || [];
             const [items] = await Promise.all([
                 this._itemsFor(list.map(o => o.id)),   // 전량(24,000행) 대신 이 500건 것만
-                this._reloadSalesAgg(true),            // 매출은 서버 집계본만(주문 원본 안 받음)
+                aggP,                                  // 매출은 서버 집계본만(주문 원본 안 받음)
             ]);
             const byOrder = {};
             items.forEach(it => { (byOrder[it.channel_order_id] = byOrder[it.channel_order_id] || []).push(it); });
             this.orders = list.map(o => ({ ...o, items: byOrder[o.id] || [] }));
             this._ordersLoaded = true;
+            this._ordersError = null;
             this._dataLoadedAt = Date.now();
             this._loadNewRepeat();   // 홈 주문건수 신규/재구매 — 기다리지 않음(끝나면 다시 그림)
         } catch (e) {
             this.showToast('주문을 불러오지 못했습니다. (스키마 설치 필요할 수 있음)');
-            this.orders = []; this._ordersLoaded = true;
+            this._ordersError = e || new Error('orders load failed');
+            // 새로고침 실패는 직전 정상본을 지우지 않는다. 첫 로드라 정상본이 없을 때만 빈 배열이다.
+            if (!hadGood) this.orders = [];
+            this._ordersLoaded = true;
         }
         this._ordersLoading = false;
         this.requestRender();
