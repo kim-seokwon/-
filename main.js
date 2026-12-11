@@ -15621,9 +15621,8 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         this._ordersError = null;
         this._ordersLoading = true;
         if (!hadGood) this._ordersLoaded = false;
-        // 주문 원본 조회가 실패해도 매출 집계는 독립적으로 받는다.
-        const aggP = this._reloadSalesAgg(true);
         this.requestRender();
+        let aggP = null;
         try {
             // 홈·전역찾기·재고 요약이 쓰는 주문 500건. raw(JSON 원문, 주문당 약 13KB)는
             // 화면이 쓰지 않는 큰 칸이고 op_status/fin_*가 같은 판정을 보존하므로 첫 로드에서 제외한다.
@@ -15632,6 +15631,9 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 .select(ORDER_BOOT_COLS).order('order_date', { ascending: false }).limit(500);
             if (error) throw error;
             const list = ordersData || [];
+            // 무거운 매출 뷰 6개를 먼저 던지면 이 핵심 주문 요청이 DB 풀에서 함께 밀린다.
+            // 주문 500건 응답을 받은 뒤 집계를 시작해 홈의 최근 주문·실패 판정을 우선한다.
+            aggP = this._reloadSalesAgg(true);
             const [items] = await Promise.all([
                 this._itemsFor(list.map(o => o.id)),   // 전량(24,000행) 대신 이 500건 것만
                 aggP,                                  // 매출은 서버 집계본만(주문 원본 안 받음)
@@ -15645,6 +15647,8 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             this._dataLoadedAt = Date.now();
             this._loadNewRepeat();   // 홈 주문건수 신규/재구매 — 기다리지 않음(끝나면 다시 그림)
         } catch (e) {
+            // 주문 원본이 실패해도 매출 집계는 독립적으로 시도한다.
+            if (!aggP) aggP = this._reloadSalesAgg(true);
             this._ordersError = e || new Error('orders load failed');
             // 새로고침 실패는 직전 정상본을 지우지 않는다. 첫 로드라 정상본이 없을 때만 빈 배열이다.
             if (!hadGood) this.orders = [];
