@@ -107,4 +107,5 @@ test('홈 첫 주문 조회는 화면에 필요한 칸만 받고 큰 raw 원문�
   assert.ok(!cols.includes('raw'));
   assert.ok(loadSrc.indexOf('.select(ORDER_BOOT_COLS)') < loadSrc.indexOf('aggP = this._reloadSalesAgg(true)'), '핵심 주문 요청보다 매출 뷰를 먼저 시작하면 안 됨');
   assert.match(loadSrc, /if \(!aggP\) aggP = this\._reloadSalesAgg\(true\)/, '주문 실패 때도 매출 집계는 독립 시도');
+  assert.match(main, /Promise\.all\(\[this\.loadOrders\(\), this\.loadInitialData\(\), this\.loadMalls\(\)\]\)/, '초기 요청도 주문을 먼저 발사해야 함');
 });

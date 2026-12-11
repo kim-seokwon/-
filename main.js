@@ -775,7 +775,9 @@ class BhasApp {
                     if (ok === false) return null;   // forceLogin 이 이미 로그인 화면으로 보냈다
                     this.loadChannelHealth();   // 경고 띠 — 늦게 와도 되니 기다리지 않는다
                     setTimeout(() => this.loadBacklogData(), 1400); // 셸·주문을 먼저, 밀린 일 보조자료는 뒤에서
-                    return Promise.all([this.loadInitialData(), this.loadOrders(), this.loadMalls()]);
+                    // 배열 식은 왼쪽부터 실행된다. 주문을 먼저 발사해야 초기자료 여러 표 뒤에 줄 서서
+                    // authenticated 8초 제한을 넘지 않는다(홈 최근 주문·실패 판정 최우선).
+                    return Promise.all([this.loadOrders(), this.loadInitialData(), this.loadMalls()]);
                 }).then((r) => {
                     if (r === null) return;
                     this._isInitialLoading = false;
