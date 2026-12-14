@@ -5923,6 +5923,11 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         if (!this.currentUser || this.currentUser.role === 'CLIENT') return '';
         const rows = this._backlogItems(), top = rows[0], esc = s => this._vesc(s);
         if (!rows.length) return this._backlogLoading ? '<div class="backlog-bar loading"><i class="ph ph-spinner"></i><span>밀린 일을 확인하는 중…</span></div>' : '';
+        // 홈에서는 팝업을 한 번 더 열지 않아도 모든 일을 바로 볼 수 있게 상시 펼친다.
+        // 숨김 제어·별도 스크롤을 두지 않는다 — 실제 일을 끝내야만 이 목록에서 사라진다.
+        if (view === 'home') return `<section class="backlog-home ${esc(top.severity)}" aria-label="밀린 일 ${rows.length}건">
+            <div class="backlog-home-head"><div><b>밀린 일 ${rows.length}</b><small>항목을 누르면 바로 처리할 화면으로 이동합니다. 일을 끝내면 자동으로 사라집니다.</small></div></div>
+            <div class="backlog-home-list">${rows.map(r => `<button class="backlog-row ${esc(r.severity)}" onclick="app.goBacklog('${esc(r.id)}')"><i class="ph ph-warning-circle"></i><span><b>${esc(r.title)}</b><small>${esc(r.detail)}</small></span><i class="ph ph-caret-right"></i></button>`).join('')}</div></section>`;
         return `<div class="backlog-bar ${esc(top.severity)}" data-view="${esc(view)}">
             <span class="backlog-count">밀린 일 ${rows.length}</span><button class="backlog-top" onclick="app.goBacklog('${esc(top.id)}')"><b>${esc(top.title)}</b><small>${esc(top.detail)}</small></button>
             <button class="backlog-all" onclick="app.openBacklog()">전체 보기</button></div>`;
