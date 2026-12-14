@@ -146,8 +146,8 @@ async function login(page, acct) {
     }, secrets).catch(() => -1);
     if (left === 0) await snap(page, acct, '9-로그인실패', true);
     else console.log('[29cm] 실패 화면 캡처 생략 — 비밀값 제거를 확인하지 못함');
-    //  사이트가 '아이디 또는 비밀번호가 일치하지 않습니다' 라고 답하면 원인이 확정이다 — 비번 갱신 필요(12-10 2번 계정)
-    if (/비밀번호가 일치하지 않습니다/.test(bodyTxt)) throw new Error(`비밀번호 불일치 — 시크릿 CM29_PW${acct.n} 갱신 필요(5회 실패 시 30분 잠김)`);
+    //  사이트가 '아이디 또는 비밀번호가 일치하지 않습니다' 라고 답하면 그 사실과 다음 행동만 적는다(원인은 계정 상태·비번 등 여럿일 수 있어 단정 금지)
+    if (/비밀번호가 일치하지 않습니다/.test(bodyTxt)) throw new Error(`29CM가 저장된 아이디/비밀번호를 거절(불일치 응답) — 파트너 화면에서 직접 로그인해 계정 상태·비밀번호를 확인하고, 필요하면 재설정 후 시크릿(CM29_ID${acct.n}/PW${acct.n}) 갱신(5회 실패 시 30분 잠김)`);
     throw new Error('로그인 후 2차인증 화면에 도달하지 못함');
   }
   console.log('[29cm] 2차인증 화면 도달');
