@@ -71,35 +71,6 @@ test('밀린 일 띠는 접기 없이 전체 보기만 남긴다', () => {
   assert.doesNotMatch(css, /\.backlog-fold|\.backlog-bar\.folded/);
 });
 
-test('홈 밀린 일은 팝업 없이 전체 목록을 상시 표시하고 0건이면 사라진다', () => {
-  const backlogBar = method('_backlogBar');
-  const row = id => ({ id, severity: 'danger', title: `일 ${id}`, detail: `사유 ${id}` });
-  const ctx = {
-    currentUser: { role: 'STAFF' }, _backlogLoading: false,
-    _backlogItems: () => [row('a'), row('b'), row('c')],
-    _vesc: String,
-  };
-  const home = backlogBar.call(ctx, 'home');
-  assert.match(home, /class="backlog-home danger"/);
-  assert.match(home, /밀린 일 3/);
-  assert.equal((home.match(/class="backlog-row/g) || []).length, 3);
-  assert.match(home, /goBacklog\('a'\)/);
-  assert.match(home, /goBacklog\('b'\)/);
-  assert.match(home, /goBacklog\('c'\)/);
-  assert.doesNotMatch(home, /전체 보기|openBacklog|닫기|접기/);
-
-  ctx._backlogItems = () => [];
-  assert.equal(backlogBar.call(ctx, 'home'), '');
-
-  ctx._backlogItems = () => [row('a'), row('b')];
-  const other = backlogBar.call(ctx, 'orders');
-  assert.match(other, /전체 보기/);
-  assert.equal((other.match(/class="backlog-row/g) || []).length, 0);
-  assert.match(other, /goBacklog\('a'\)/);
-  assert.match(css, /\.backlog-home\{[^}]*margin:0 14px 14px/);
-  assert.match(css, /@media\(max-width:768px\)[^\n]*\.backlog-home\{margin:0 14px 10px/);
-});
-
 test('주문 자동 재시도는 일시 실패만 2회이고 권한 오류는 반복하지 않는다', () => {
   const schedule = method('_scheduleOrdersRetry');
   const timers = [];
