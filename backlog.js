@@ -44,6 +44,26 @@ const noteMeta = n => {
 const openCheck = s => String(s || '').split('\n').some(l => /^\s*\[ \]\s+\S/.test(l));
 const activeSeason = p => !/완료|종료|보류|shipping|출고완료/i.test(String(p?.status || p?.currentStage || ''));
 const closedCs = t => String(t?.status || '') === '완료';
+const SYNC_CHANNEL = { cafe24: '카페24', eland: '키디키디', kidikidi: '키디키디', '29cm': '29CM', naver: '스마트스토어', musinsa: '무신사' };
+const shortDay = v => {
+    const d = asDay(v); return d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '';
+};
+export function syncHealthCopy(h = {}) {
+    const channel = SYNC_CHANNEL[String(h.channel || '').toLowerCase()] || h.mall_label || h.mall_key || '채널';
+    const brand = h.brand && String(h.brand).trim() !== String(channel).trim() ? String(h.brand).trim() : '';
+    const observed = String(h.failure_reason || '');
+    let reason = '';
+    if (/FAILED_PASSWORD_EXPIRATION|비밀번호.{0,8}만료/i.test(observed)) reason = '비밀번호 만료';
+    else if (/아이디/i.test(observed) && /비밀번호/i.test(observed) && /(불일치|일치하지|거절)/i.test(observed)) reason = '로그인 거절(아이디/비밀번호 불일치 응답)';
+    else if ((/(^|[^0-9])#?10([^0-9]|$)/.test(observed) && /(권한|permission)/i.test(observed)) || /app_permission/i.test(observed)) reason = 'Meta 앱 권한 없음(#10)';
+    else if (/개인정보.{0,20}(읽기|조회).{0,20}권한|privacy.{0,20}permission/i.test(observed)) reason = '개인정보 읽기 권한 없음';
+    const since = shortDay(h.last_sync_at);
+    const state = h.status === 'down' ? '수집 끊김' : '수집 지연';
+    return {
+        title: `${brand ? brand + ' · ' : ''}${channel} 수집을 확인하세요`,
+        detail: [reason, since ? `마지막 정상 수집 ${since}` : '', state].filter(Boolean).join(' · '),
+    };
+}
 
 export function buildBacklog(input = {}) {
     const now = input.now || new Date(), today = input.today || ymd(new Date(now.getTime() + 9 * 3600000));
@@ -126,8 +146,10 @@ export function buildBacklog(input = {}) {
     });
 
     // 15 주문/인스타 수집. 기존 닫을 수 있는 띠와 별개로 일이 정상화될 때만 사라진다.
-    if (input.channelReady !== false) (input.channelHealth || []).filter(h => h.status !== 'ok').forEach(h =>
-        add('sync_health', h.mall_key || h.id, h.status === 'down' ? 'critical' : 'warn', `${h.brand || h.mall_key || '채널'} 수집을 확인하세요`, h.status === 'down' ? '수집 끊김 · 정상 수집되면 사라집니다.' : '수집 지연 · 정상 수집되면 사라집니다.', 'integrations'));
+    if (input.channelReady !== false) (input.channelHealth || []).filter(h => h.status !== 'ok').forEach(h => {
+        const copy = syncHealthCopy(h);
+        add('sync_health', h.mall_key || h.id, h.status === 'down' ? 'critical' : 'warn', copy.title, copy.detail, 'integrations');
+    });
     if (input.feedLoaded && input.feedError)
         add('sync_health', 'instagram-own', 'critical', '자사 인스타 수집을 확인하세요', '수집 상태를 확인할 수 없거나 최근 성공 기록이 없습니다.', 'sns', { roles: ['MASTER'] });
     Object.entries(input.sourceErrors || {}).filter(([, bad]) => bad).forEach(([source]) =>

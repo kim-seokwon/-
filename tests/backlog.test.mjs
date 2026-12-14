@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildBacklog, meetingSchedule, meetingMoment, WEEKLY_MEETING_MARKER } from '../backlog.js';
+import { buildBacklog, meetingSchedule, meetingMoment, syncHealthCopy, WEEKLY_MEETING_MARKER } from '../backlog.js';
 import { MEETING_FOLDER } from '../meetingNote.js';
 import { bodyWithText, changedFields } from '../noteTidy.js';
 
@@ -158,4 +158,34 @@ test('접어도 지우는 상태가 없고 심각한 일이 맨 위다', () => {
   const x=buildBacklog({ ...base, inventoryCounts:{negative:[{id:'i',name:'A',on_hand:-2}],reorder:[]}, channelHealth:[{mall_key:'m',status:'late'}] });
   assert.equal(x[0].severity,'critical');
   assert.ok(x.every(r=>!('dismissed' in r)&&!('read' in r)));
+});
+
+test('수집 경고는 채널·관측 사유·마지막 정상일을 사람 말로 보여준다', () => {
+  assert.deepEqual(syncHealthCopy({brand:'로하이스튜디오',channel:'29cm',mall_key:'29cm-rohi',status:'down',last_sync_at:'2026-12-10T01:00:00Z',failure_reason:'아이디 또는 비밀번호가 일치하지 않습니다'}), {
+    title:'로하이스튜디오 · 29CM 수집을 확인하세요',
+    detail:'로그인 거절(아이디/비밀번호 불일치 응답) · 마지막 정상 수집 12/10 · 수집 끊김',
+  });
+  assert.equal(syncHealthCopy({channel:'eland',status:'down',last_sync_at:'2026-11-24',failure_reason:'FAILED_PASSWORD_EXPIRATION'}).detail,
+    '비밀번호 만료 · 마지막 정상 수집 11/24 · 수집 끊김');
+  assert.equal(syncHealthCopy({channel:'cafe24',status:'late',last_sync_at:'2026-12-14',failure_reason:'unknown text'}).detail,
+    '마지막 정상 수집 12/14 · 수집 지연');
+  assert.equal(syncHealthCopy({channel:'instagram',status:'down',failure_reason:'앱 권한 없음(#10) — Meta 앱 설정 확인 필요'}).detail,
+    'Meta 앱 권한 없음(#10) · 수집 끊김');
+});
+
+test('홈 진입 자동 팝업은 같은 방문에 한 번이고 다른 팝업을 덮지 않는다', () => {
+  const sync=method('_syncBacklogHomeVisit'), close=method('closeGlobalModal');
+  const oldDocument=globalThis.document, oldTimeout=globalThis.setTimeout;
+  const box={style:{display:'none'},innerHTML:'',querySelector:sel=>sel==='.backlog-drawer'&&box.innerHTML.includes('backlog-drawer')?{}:null};
+  const queued=[]; globalThis.setTimeout=fn=>{queued.push(fn);return 1}; globalThis.document={getElementById:()=>box};
+  try {
+    const ctx={macMode:false,currentView:'home',_backlogItems:()=>[{id:'a'}],_backlogHomeIsOpen:method('_backlogHomeIsOpen'),_scheduleBacklogHomePopup:method('_scheduleBacklogHomePopup'),_openBacklog(){box.style.display='flex';box.innerHTML='<div class="backlog-drawer"></div>';return true}};
+    sync.call(ctx,'home',ctx._backlogItems()); queued.shift().call(ctx);
+    assert.equal(ctx._backlogHomeShown,true);
+    close.call(ctx); assert.equal(queued.length,0,'밀린 일 닫기는 즉시 재등장 금지');
+    ctx.currentView='orders'; sync.call(ctx,'orders',ctx._backlogItems());
+    ctx.currentView='home'; sync.call(ctx,'home',ctx._backlogItems()); assert.equal(queued.length,1,'홈 재진입은 다시 예약');
+    box.style.display='flex'; box.innerHTML='<input value="작성 중">'; queued.shift().call(ctx);
+    assert.equal(box.innerHTML,'<input value="작성 중">','다른 입력 팝업 보존');
+  } finally { globalThis.document=oldDocument; globalThis.setTimeout=oldTimeout; }
 });

@@ -5789,6 +5789,43 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         return `<div class="appwrap${side ? '' : ' no-appside'}${detail ? ' three' : ''}${sales3 ? ' sales3' : ''}${production3 ? ' production3' : ''}${settings3 ? ' settings3' : ''}${emptyDetail ? ' empty-detail' : ''}${sales3 && this.salesMobileDetail || production3 && this.productionMobileDetail ? ' detail' : ''}">${side}<div class="appmain">${this._syncWarnBar(view)}${inner}</div>${detail || ''}</div>`;
     }
     _withBacklog(view, inner) { return `${this._backlogBar(view)}${inner || ''}`; }
+    _backlogHomeIsOpen() {
+        if (!this.macMode) return this.currentView === 'home';
+        if (this._oneScreen?.()) return !this._oneWin?.() || this._oneWin().view === 'home';
+        return !(this.wins || []).some(w => !w.min);
+    }
+    _syncBacklogHomeVisit(view, rows) {
+        const home = view === 'home' && this._backlogHomeIsOpen();
+        if (!home) {
+            this._backlogHomeVisit = false;
+            this._backlogHomeShown = false;
+            this._backlogHomePending = false;
+            return;
+        }
+        if (!this._backlogHomeVisit) {
+            this._backlogHomeVisit = true;
+            this._backlogHomeShown = false;
+            this._backlogHomePending = true;
+        }
+        if (!rows.length || this._backlogHomeShown) return;
+        this._backlogHomePending = true;
+        this._scheduleBacklogHomePopup();
+    }
+    _scheduleBacklogHomePopup() {
+        if (this._backlogHomeTimer || !this._backlogHomePending || this._backlogHomeShown) return;
+        this._backlogHomeTimer = setTimeout(() => {
+            this._backlogHomeTimer = null;
+            if (!this._backlogHomeVisit || !this._backlogHomeIsOpen() || !this._backlogHomePending || this._backlogHomeShown) return;
+            const c = document.getElementById('global-modal-container');
+            // 쓰고 있던 입력·확인 팝업을 밀린 일로 덮지 않는다. 그 팝업이 닫히면 closeGlobalModal이 다시 시도한다.
+            if (!c || (c.style.display !== 'none' && c.innerHTML.trim())) return;
+            if (!this._backlogItems().length) return;
+            if (this._openBacklog(true)) {
+                this._backlogHomeShown = true;
+                this._backlogHomePending = false;
+            }
+        }, 0);
+    }
     _meetingCreatorIds() {
         const masters = (mockData.companies || []).filter(c => c.role === 'MASTER' && c.active !== false && c.status !== 'inactive')
             .flatMap(c => [c.auth_user_id, c.user_id, c.id]);
@@ -5922,17 +5959,22 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
     _backlogBar(view) {
         if (!this.currentUser || this.currentUser.role === 'CLIENT') return '';
         const rows = this._backlogItems(), top = rows[0], esc = s => this._vesc(s);
+        this._syncBacklogHomeVisit(view, rows);
         if (!rows.length) return this._backlogLoading ? '<div class="backlog-bar loading"><i class="ph ph-spinner"></i><span>밀린 일을 확인하는 중…</span></div>' : '';
         return `<div class="backlog-bar ${esc(top.severity)}" data-view="${esc(view)}">
             <span class="backlog-count">밀린 일 ${rows.length}</span><button class="backlog-top" onclick="app.goBacklog('${esc(top.id)}')"><b>${esc(top.title)}</b><small>${esc(top.detail)}</small></button>
             <button class="backlog-all" onclick="app.openBacklog()">전체 보기</button></div>`;
     }
-    openBacklog() {
+    openBacklog() { return this._openBacklog(false); }
+    _openBacklog(auto = false) {
         const rows = this._backlogItems(), c = document.getElementById('global-modal-container'); if (!c) return;
+        if (!rows.length || (auto && c.style.display !== 'none' && c.innerHTML.trim())) return false;
         const esc = s => this._vesc(s);
         c.innerHTML = `<div class="modal-content backlog-drawer"><div class="hk-top"><div><b>밀린 일 ${rows.length}</b><small>닫아도 없어지지 않습니다. 일을 끝내면 자동으로 사라집니다.</small></div><button class="fi-x" onclick="app.closeGlobalModal()">×</button></div>
             <div class="backlog-list">${rows.map(r => `<button class="backlog-row ${esc(r.severity)}" onclick="app.closeGlobalModal();app.goBacklog('${esc(r.id)}')"><i class="ph ph-warning-circle"></i><span><b>${esc(r.title)}</b><small>${esc(r.detail)}</small></span><i class="ph ph-caret-right"></i></button>`).join('') || '<div class="mnone">밀린 일이 없습니다</div>'}</div></div>`;
         c.style.display = 'flex';
+        if (this._backlogHomeIsOpen()) this._backlogHomeShown = true;
+        return true;
     }
     goBacklog(id) {
         const r = this._backlogItems().find(x => x.id === id); if (!r) { this.showToast('이미 처리되어 목록에서 사라졌습니다'); return; }
@@ -6023,7 +6065,24 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         try {
             const { data, error } = await this.supabase.from('channel_health').select('*');
             this._chErr = !!error;
-            if (!error) this.chanHealth = data || [];
+            if (!error) {
+                const rows = data || [], failed = rows.filter(r => r.status !== 'ok');
+                this.chanHealth = rows;
+                // channel_health에는 마지막 성공만 있다. 실패 사유는 해당 몰의 최근 주문 수집 로그에서 관측된 문구만 붙인다.
+                const types = failed.map(r => `${r.mall_key}:pull_orders`).filter(Boolean);
+                if (types.length) {
+                    const log = await this.supabase.from('sync_log').select('type,run_at,detail')
+                        .in('type', types).eq('result', 'error').order('run_at', { ascending: false }).limit(Math.max(20, types.length * 3));
+                    if (!log.error) {
+                        const latest = new Map();
+                        (log.data || []).forEach(x => { if (!latest.has(x.type)) latest.set(x.type, x); });
+                        this.chanHealth = rows.map(r => {
+                            const x = latest.get(`${r.mall_key}:pull_orders`);
+                            return x ? { ...r, failure_reason: JSON.stringify(x.detail || {}), last_failure_at: x.run_at } : r;
+                        });
+                    }
+                }
+            }
         } catch (_e) { this._chErr = true; /* 본 업무는 막지 않고 알림센터에 '확인 불가'로 남긴다 */ }
         this._chLoading = false;
         this.requestRender();
@@ -9857,7 +9916,13 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         return `<option value="" style="background:#0f172a">브랜드 없음</option>` +
             (mockData.brands || []).map(b => `<option value="${b.id}" style="background:#0f172a" ${b.id === selected ? 'selected' : ''}>${this._vesc(b.name)}</option>`).join('');
     }
-    closeGlobalModal() { const c = document.getElementById('global-modal-container'); if (c) { c.style.display = 'none'; c.innerHTML = ''; } }
+    closeGlobalModal() {
+        const c = document.getElementById('global-modal-container'); if (!c) return;
+        const backlog = !!c.querySelector('.backlog-drawer');
+        c.style.display = 'none'; c.innerHTML = '';
+        // 다른 작업 팝업 때문에 기다리던 경우에만 이어서 띄운다. 밀린 일 자체를 닫은 직후에는 같은 홈 방문에서 다시 열지 않는다.
+        if (!backlog) this._scheduleBacklogHomePopup?.();
+    }
 
     // ── 도움말(공지 · 사용설명서 · 불편접수) — 맨 위 메뉴 막대 오른쪽 [도움말] 버튼. 패널은 앱 칸 밖 #help-slot 에 따로 그린다 ──
     //  앱 전체가 다시 그려져도 패널은 그대로(적던 글이 안 날아감). 패널은 도움말 동작 때만 다시 그린다.
