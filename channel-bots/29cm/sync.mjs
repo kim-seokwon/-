@@ -55,12 +55,41 @@ const usedOtpIds = new Set();
 let lastOtpAt = 0;
 
 //  2차인증 화면 기록 — debug/<몰>-<단계>.png·.html (HTML 은 앞 6000자, 이메일·6자리 이상 숫자 가림). 실패해도 진행
-async function snap(page, acct, step) {
+//  로그에 싣는 글자는 모두 이 마스커를 거친다 — 실행 중 비밀값(정확 일치) · 비번/토큰/쿠키 꼴 값 · JWT · 긴 불투명 문자열
+export function scrubLog(text, acct = {}) {
+  let t = maskPage(String(text ?? ''));
+  for (const v of [acct.id, acct.pw, acct.totp, acct.otpTo]) if (v && String(v).length >= 3) t = t.split(String(v)).join('***');
+  return t
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '***')
+    .replace(/((?:pass(?:word|wd)?|pw|token|secret|authorization|cookie|otp|key)\w*\s*[:=]\s*)\S+/gi, '$1***')
+    .replace(/[A-Za-z0-9_\-+/=]{20,}/g, '***');
+}
+
+//  응답 본문은 원문을 싣지 않는다 — JSON 허용 키(코드·상태·메시지·이유 계열)의 글자/숫자 값만, 짧게 가려서
+const SAFE_KEY_RE = /^(code|status|error|errorcode|errorcd|message|msg|result|reason|type|description|detail)$/i;
+export function safeRespSummary(text, acct) {
+  let j;
+  try { j = JSON.parse(text); } catch { return `(JSON 아님·${String(text || '').length}자)`; }
+  const out = [];
+  const walk = (o, d) => {
+    if (!o || typeof o !== 'object' || d > 3 || out.length >= 8) return;
+    for (const [k, v] of Object.entries(o)) {
+      if (out.length >= 8) break;
+      if (v && typeof v === 'object') walk(v, d + 1);
+      else if (SAFE_KEY_RE.test(k) && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) out.push(`${k}=${scrubLog(v, acct).slice(0, 80)}`);
+    }
+  };
+  walk(j, 0);
+  return out.join(' ') || '(허용 키 없음)';
+}
+
+async function snap(page, acct, step, strict = false) {
   try {
     await mkdir('debug', { recursive: true });
     const base = `debug/${acct.mallKey}-${step}`;
     await page.screenshot({ path: `${base}.png`, fullPage: true });
-    await writeFile(`${base}.html`, maskPage((await page.content()).slice(0, 6000)));
+    const html = maskPage((await page.content()).slice(0, 6000));
+    await writeFile(`${base}.html`, strict ? scrubLog(html, acct) : html);
   } catch (e) { console.log(`[29cm] 화면 기록 실패(${step}):`, e?.message || e); }
 }
 
@@ -76,6 +105,16 @@ async function newCtx(browser) {
 }
 
 async function login(page, acct) {
+  //  로그인 요청에 사이트가 뭐라고 답했는지(상태·경로·응답 앞부분) — 거절 사유 판별용. 아이디·이메일·긴 숫자는 가린다
+  const ssoResp = [];
+  page.on('response', async r => {
+    try {
+      const u = new URL(r.url());
+      if (u.hostname !== 'partner-sso.one.musinsa.com' || r.request().method() !== 'POST') return;
+      const body = safeRespSummary(await r.text().catch(() => ''), acct);
+      ssoResp.push(`${r.status()} ${u.pathname} ${body}`);
+    } catch { /* 진단용 — 실패해도 로그인은 계속 */ }
+  });
   await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' });
 
   // 실측 셀렉터: 아이디=name=id / 비번=name=password / 로그인=button[type=submit]
@@ -91,7 +130,22 @@ async function login(page, acct) {
   } catch (e) {
     const title = await page.title().catch(() => '');
     const bodyTxt = (await page.evaluate(() => document.body.innerText).catch(() => '')).slice(0, 400);
-    console.error(`[29cm] 2차인증 화면 미도달. title="${title}" body="${bodyTxt.replace(/\n/g, ' ')}"`);
+    console.error(`[29cm] 2차인증 화면 미도달. title="${scrubLog(title, acct)}" body="${scrubLog(bodyTxt, acct).replace(/\n/g, ' ')}"`);
+    console.error(`[29cm] 로그인 요청 응답: ${ssoResp.join(' || ') || '(없음)'}`);
+    //  실패 화면 캡처 — 공개 저장소 산출물이라 fail-closed: 입력칸 비우기 + 화면 글자·속성의 비밀값(아이디 등) 치환을
+    //  한 번에 하고, 끝난 DOM 에 비밀값이 0건일 때만 촬영한다. 하나라도 실패하면 PNG/HTML 둘 다 만들지 않는다.
+    const secrets = [acct.id, acct.pw, acct.totp, acct.otpTo].filter(v => v && String(v).length >= 3).map(String);
+    const left = await page.evaluate(sec => {
+      const strip = t => sec.reduce((a, v) => a.split(v).join('***'), t);
+      document.querySelectorAll('input, textarea').forEach(i => { i.value = ''; i.setAttribute('value', ''); });
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeValue = strip(n.nodeValue);
+      document.querySelectorAll('*').forEach(el => [...el.attributes].forEach(at => { const x = strip(at.value); if (x !== at.value) el.setAttribute(at.name, x); }));
+      const all = document.documentElement.outerHTML + '\n' + document.body.innerText;
+      return sec.filter(v => all.includes(v)).length;
+    }, secrets).catch(() => -1);
+    if (left === 0) await snap(page, acct, '9-로그인실패', true);
+    else console.log('[29cm] 실패 화면 캡처 생략 — 비밀값 제거를 확인하지 못함');
     //  사이트가 '아이디 또는 비밀번호가 일치하지 않습니다' 라고 답하면 원인이 확정이다 — 비번 갱신 필요(12-10 2번 계정)
     if (/비밀번호가 일치하지 않습니다/.test(bodyTxt)) throw new Error(`비밀번호 불일치 — 시크릿 CM29_PW${acct.n} 갱신 필요(5회 실패 시 30분 잠김)`);
     throw new Error('로그인 후 2차인증 화면에 도달하지 못함');
