@@ -31,9 +31,6 @@
     "vite": "^5.0.0"
   },
   "dependencies": {
-    "@phosphor-icons/web": "2.1.2",
-    "@supabase/supabase-js": "^2.39.0",
-    "html2canvas": "1.4.1",
-    "leaflet": "1.9.4"
+    "@supabase/supabase-js": "^2.39.0"
   }
 }
