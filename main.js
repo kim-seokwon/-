@@ -15907,21 +15907,11 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             if (this.salesAggData) this.salesAggData.financialDaily = finRows;
             this.requestRender();
         });
-        // 5개 집계가 같은 주문 원본을 반복해서 읽지 않도록 서버에서 한 번에 계산한다.
-        // RPC가 없는 구버전 DB·일시 실패에서는 기존 뷰 조회로 복구한다.
-        let batch = null;
-        try {
-            const r = await this.supabase.rpc('sales_bootstrap_v1');
-            const keys = ['monthly', 'daily', 'channel', 'stateTotals', 'brandChannel'];
-            if (!r.error && keys.every(k => Array.isArray(r.data?.[k]))) batch = r.data;
-        } catch (_) { /* 기존 읽기 경로로 복구 */ }
-        const [monthly, daily, channel, stateTotals, brandChannel] = batch
-            ? [batch.monthly, batch.daily, batch.channel, batch.stateTotals, batch.brandChannel]
-            : await Promise.all([
-                safe('sales_monthly'), safe('sales_daily'),
-                safe('sales_channel_monthly'), safe('order_state_totals'),
-                safe('sales_brand_channel_monthly'),
-            ]);
+        const [monthly, daily, channel, stateTotals, brandChannel] = await Promise.all([
+            safe('sales_monthly'), safe('sales_daily'),
+            safe('sales_channel_monthly'), safe('order_state_totals'),
+            safe('sales_brand_channel_monthly'),
+        ]);
         if (gen !== this._finGen) return;
         if (!monthly) { this.salesAggData = null; return; }   // 브랜드 월매출의 근간이 없으면 클라 집계 폴백
         this.salesAggData = {
