@@ -31,7 +31,7 @@ test('기존 등록·수정·공정·일정·권한 경로는 그대로 쓴다',
     for (const token of [
         "this.supabase.from('product_items').insert([row])",
         "this.supabase.from('product_items').update",
-        "this.supabase.from('vendor_jobs').insert([row])",
+        "this.supabase.from('vendor_jobs').insert",
         "this.supabase.from('vendor_jobs').update",
         "this._canSeeProject(p)",
         "this.ITEM_DATE_LABEL.ship_date",
@@ -61,7 +61,7 @@ test('3단 규칙(11-17): 가운데는 머리줄 정렬·깔때기 + 브랜드 �
 });
 
 test('3단 규칙(11-17): 작업지시서는 타일 대신 브랜드 칸 있는 표', () => {
-    assert.match(main, /this\._thead\('tech_packs', \[\['name', '스타일명'\][^\n]*\['brand', '브랜드'\]/);
+    assert.match(main, /this\._thead\('tech_packs', \[\['doc', '문서번호'\], \['name', '스타일명'\][\s\S]*?\['brand', '브랜드'\]/);
     assert.match(main, /this\._applyTbl\('tech_packs', list,/);
 });
 

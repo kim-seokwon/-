@@ -73,6 +73,7 @@ import { latestItems, isNewer, unsavedText, isEditedField } from './releaseNotes
 import { UI_PREF_KEY, UI_OPTIONS, normalizeUiPrefs, parseUiPrefs, fontZoom, detailWidth, startViewFor, startChoices } from './uiPrefs.js';
 import { VF_BUCKET, VF_ACCEPT, phonesOf, callNumberOf, telHref, validateBizFile, bizFilePath, bizFileKind, vendorContacts, vendorMissing } from './vendorContact.js';
 import { TP_BUCKET, TP_ACCEPT, validateTpFile, tpFilePath, tpDefaultName, isUploadPack, hasPackConfig, tpKind, tpKindLabel, tpSizeText } from './techPackFile.js';
+import { suggestedProductionQty, productionEligibility, productionRows, progressPatches, clonedTechPack } from './productionEfficiency.js';
 
 // 빌드 시각 — 어느 판을 보고 있는지 화면에서 바로 알 수 있게 (vite 가 넣어준다)
 const __BUILD__ = (typeof __BUILD_TIME__ !== 'undefined') ? __BUILD_TIME__ : '개발';
@@ -496,16 +497,22 @@ class BhasApp {
                 { id: 'preview-item-1', name: '오버핏 기모 맨투맨', category: '상의', pattern_no: 'HH-SW-2601', brand_id: 'preview-hhh', product_id: 'preview-season-1', vendor_id: 'preview-vendor-1', status: '메인투입', ship_date: '2026-11-24', open_date: '2026-12-02', trims: true, checked: false, sale_names: ['오버핏 기모 맨투맨'] },
                 { id: 'preview-item-2', name: '와이드 데님 팬츠', category: '하의', pattern_no: 'LH-DN-2602', brand_id: 'preview-lohi', product_id: 'preview-season-2', vendor_id: 'preview-vendor-2', status: '샘플 중', ship_date: '2026-11-27', open_date: '2026-12-05', trims: false, checked: false, sale_names: ['와이드 데님 팬츠'] },
                 { id: 'preview-item-3', name: '로고 볼캡', category: '잡화', pattern_no: 'HH-CP-2603', brand_id: 'preview-hhh', product_id: 'preview-season-1', vendor_id: null, status: '시작전', ship_date: '', open_date: '2026-12-10', trims: false, checked: false, sale_names: [] },
+                { id: 'preview-item-4', name: '코튼 조거 팬츠', category: '하의', pattern_no: 'HH-JG-2604', brand_id: 'preview-hhh', product_id: 'preview-season-1', vendor_id: 'preview-vendor-1', tech_pack_id: 'preview-tp-c', quote_id: 'preview-q-5', status: '샘플완료', ship_date: '2026-12-18', open_date: '2026-12-23', trims: true, checked: true, sale_names: ['코튼 조거 팬츠'] },
+                { id: 'preview-item-5', name: '플리스 집업', category: '상의', pattern_no: 'LH-FL-2605', brand_id: 'preview-lohi', product_id: 'preview-season-2', vendor_id: 'preview-vendor-2', tech_pack_id: 'preview-tp-d', quote_id: 'preview-q-6', status: '샘플완료', ship_date: '2026-12-20', open_date: '2026-12-27', trims: true, checked: false, sale_names: ['플리스 집업'] },
             ];
             this._techPacks = [
                 { id: 'preview-tp-a', item_id: 'preview-item-1', style_name: '오버핏 기모 맨투맨', style_no: 'HH-SW-2601', source: 'made', config: {}, created_at: '2026-11-15T10:00:00+09:00' },
                 { id: 'preview-tp-b', item_id: 'preview-item-2', style_name: '와이드 데님 팬츠(공장 원본)', source: 'upload', file_name: '데님.pdf', file_path: 'x.pdf', config: {}, created_at: '2026-11-12T10:00:00+09:00' },
+                { id: 'preview-tp-c', item_id: 'preview-item-4', style_name: '코튼 조거 팬츠', style_no: 'HH-JG-2604', source: 'made', brand_id: 'preview-hhh', config: defaultSampleConfig('pants'), created_at: '2026-12-01T10:00:00+09:00' },
+                { id: 'preview-tp-d', item_id: 'preview-item-5', style_name: '플리스 집업', style_no: 'LH-FL-2605', source: 'made', brand_id: 'preview-lohi', config: defaultSampleConfig('jacket'), created_at: '2026-12-02T10:00:00+09:00' },
             ];
             this.quotes = [
                 { id: 'preview-q-1', item_id: 'preview-item-1', client_name: '성수봉제', client_biz_no: '123-45-67890', client_ceo: '김대표', client_tel: '02-000-0000', quote_date: '2026-11-14', valid_until: '2026-11-21', due_date: '2026-12-05', payment_terms: '선금 50% · 잔금 50%(출고 전)', purpose: 'sale', status: 'sent', supply_amount: 2400000, tax_amount: 240000, total_amount: 2640000, memo: '샘플 확인 후 메인 투입', items: [{ name: '맨투맨 봉제', spec: 'L', qty: 200, price: 9000 }, { name: '나염', spec: '1도', qty: 200, price: 3000 }] },
                 { id: 'preview-q-2', item_id: 'preview-item-2', client_name: '동대문 워싱', quote_date: '2026-11-10', status: 'draft', total_amount: 880000, items: [{}] },
                 { id: 'preview-q-3', client_name: '성수봉제', quote_date: '2026-10-20', valid_until: '2026-10-27', due_date: '2026-11-15', payment_terms: '전액 선금', purpose: 'sale', status: 'confirmed', supply_amount: 1363637, tax_amount: 136363, total_amount: 1500000, tax_status: 'issued', tax_supply_date: '2026-11-15', items: [{ name: '후드 봉제', qty: 100, price: 13636 }] },
                 { id: 'preview-q-4', client_name: '동대문 워싱', quote_date: '2026-11-12', valid_until: '2026-11-19', due_date: '2026-11-30', payment_terms: '월말 정산', purpose: 'cost', status: 'confirmed', supply_amount: 600000, tax_amount: 60000, total_amount: 660000, items: [{ name: '워싱 원가', spec: '데님', qty: 300, price: 2000 }] },
+                { id: 'preview-q-5', item_id: 'preview-item-4', client_name: '성수봉제', quote_date: '2026-12-01', status: 'confirmed', total_amount: 1350000, items: [{ name: '조거 팬츠 봉제', qty: 90, price: 15000 }] },
+                { id: 'preview-q-6', item_id: 'preview-item-5', client_name: '동대문 워싱', quote_date: '2026-12-02', status: 'confirmed', total_amount: 1920000, items: [{ name: '플리스 집업 봉제', qty: 120, price: 16000 }] },
             ];
             this.itemStatus = 'ACTIVE';
             this.currentView = 'items';
@@ -19101,10 +19108,12 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
     async _vjWrite(run, row) {
         let res = await run(row);
         const NEW = ['job_type', 'done_qty', 'checked_at', 'checked_by'];
-        if (res.error && NEW.some(k => k in row) && (res.error.code === 'PGRST204' || /job_type|done_qty|checked_at|checked_by/.test(res.error.message || ''))) {
-            const r2 = { ...row }; NEW.forEach(k => delete r2[k]);
+        const hasNew = Array.isArray(row) ? row.some(r => NEW.some(k => k in (r || {}))) : NEW.some(k => k in (row || {}));
+        if (res.error && hasNew && (res.error.code === 'PGRST204' || /job_type|done_qty|checked_at|checked_by/.test(res.error.message || ''))) {
+            const strip = r => { const out = { ...(r || {}) }; NEW.forEach(k => delete out[k]); return out; };
+            const r2 = Array.isArray(row) ? row.map(strip) : strip(row);
             this._vjNoCols = true;
-            res = Object.keys(r2).length ? await run(r2) : { error: null };
+            res = (Array.isArray(r2) ? r2.length : Object.keys(r2).length) ? await run(r2) : { error: null };
             if (!res.error) this.showToast('공정 구분·완료수량·확인일은 DB 업데이트(129) 뒤에 저장됩니다');
         }
         return res;
@@ -19132,7 +19141,53 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         const b = (k, t, n) => `<button class="it-pill${m === k ? ' on' : ''}" onclick="app.setVenMode('${k}')">${t}<em>${n}</em></button>`;
         return `<div class="it-pills ven-mode">${b('jobs', '생산 현황', jobsN)}${b('list', '생산처', (this.vendors || []).length)}</div>`;
     }
-    setVenMode(m) { this.venMode = m === 'list' ? 'list' : 'jobs'; this.venDue = ''; this.venSel = null; this.venEdit = false; this.requestRender(); }
+    setVenMode(m) { this.venMode = m === 'list' ? 'list' : 'jobs'; this.venDue = ''; this.venSel = null; this.venEdit = false; this._venJobPicked = new Set(); this.requestRender(); }
+    pickVenJob(id, on) {
+        this._venJobPicked = this._venJobPicked || new Set();
+        if (on) this._venJobPicked.add(String(id)); else this._venJobPicked.delete(String(id));
+        this.requestRender();
+    }
+    pickAllVenJobs(on) {
+        this._venJobPicked = new Set(on ? (this._lastVenJobRows || []).map(r => String(r.j.id)) : []);
+        this.requestRender();
+    }
+    showBulkJobProgress() {
+        const ids = this._venJobPicked || new Set();
+        const jobs = (this.vendors || []).flatMap(v => v.jobs || []).filter(j => ids.has(String(j.id)) && j.status !== 'done');
+        if (!jobs.length) { this.showToast('완료수량을 기록할 생산 작업을 고르세요'); return; }
+        const c = document.getElementById('global-modal-container'); if (!c) return;
+        const esc = s => this._vesc(s);
+        c.innerHTML = `<div class="glass modal-content fade-in vmodal prod-bulk-modal">
+            <h2><i class="ph ph-checks"></i> 완료수량·확인일 일괄 기록</h2>
+            <p class="prod-bulk-note"><b>${jobs.length}건</b>을 확인합니다. 작업별 완료수량을 확인한 뒤 한 번에 반영하세요.</p>
+            <label class="prod-bulk-day">확인일 <input id="vjb-day" type="date" class="login-input" value="${kstYMD()}"></label>
+            <div class="prod-bulk-list">${jobs.map(j => { const p = this._jobProg(j); return `<label><span><b>${esc(j.title || '작업')}</b><small>${esc(this._jobBrandName(j) || '브랜드 미연결')} · 발주 ${p.noQty ? '미기록' : p.ordered}</small></span>
+                    <input class="login-input vjb-done" type="number" min="0"${p.noQty ? '' : ` max="${p.ordered}"`} data-id="${esc(j.id)}" value="${j.done_qty ?? ''}" placeholder="완료수량"></label>`; }).join('')}</div>
+            <div class="prod-bulk-actions"><button class="btn-secondary" onclick="app.closeGlobalModal()">취소</button>
+                <button class="btn-primary" onclick="app.saveBulkJobProgress()">${jobs.length}건 반영</button></div>
+        </div>`;
+        c.style.display = 'flex';
+    }
+    async saveBulkJobProgress() {
+        const ids = this._venJobPicked || new Set();
+        const jobs = (this.vendors || []).flatMap(v => v.jobs || []).filter(j => ids.has(String(j.id)) && j.status !== 'done');
+        const values = Object.fromEntries([...document.querySelectorAll('.vjb-done')].map(el => [String(el.dataset.id), el.value]));
+        let plans;
+        try { plans = progressPatches(jobs, values, document.getElementById('vjb-day')?.value, this._actor ? this._actor() : null); }
+        catch (e) { this.showToast(e.message || String(e)); return; }
+        const results = await Promise.all(plans.map(async p => {
+            const wasMissing = !!this._vjNoCols;
+            const { error } = await this._vjWrite(r => this.supabase.from('vendor_jobs').update(r).eq('id', p.id), p.patch);
+            if (error || this._vjNoCols || wasMissing) return { ...p, error: error?.message || 'DB 업데이트(129)가 필요합니다' };
+            return p;
+        }));
+        const ok = results.filter(x => !x.error), fail = results.filter(x => x.error);
+        ok.forEach(x => { const j = jobs.find(v => String(v.id) === String(x.id)); if (j) Object.assign(j, x.patch); });
+        this._venJobPicked = new Set(fail.map(x => String(x.id)));
+        if (ok.length) this.closeGlobalModal();
+        this.showToast(`${ok.length}건의 완료수량·확인일을 반영했습니다${fail.length ? ` · ${fail.length}건 실패(${fail[0].error})` : ''}`);
+        this.requestRender();
+    }
     renderVendors() {
         if (!this._vendorsLoaded) return this._loadingSkeleton('생산 현황');
         return this.venMode === 'list' ? this._renderVendorList() : this._renderVenJobs();
@@ -19156,13 +19211,17 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             stage: r.j.stage || '', ordered: this._jobProg(r.j).ordered, done: this._jobProg(r.j).done, left: this._jobProg(r.j).left,
             due: day(r.j.due_date), dstate: dueLabel(r), checked: day(r.j.checked_at),
         })[k] ?? '', all);
+        this._lastVenJobRows = list;
+        const visibleJobIds = new Set(list.map(r => String(r.j.id)));
+        this._venJobPicked = new Set([...(this._venJobPicked || [])].filter(id => visibleJobIds.has(String(id))));
         const n = k => all.filter(r => bucket(r) === k).length;
         const tab = (k, t, c) => `<button class="it-pill${due === k ? ' on' : ''}" onclick="app.venDueFilter('${k}')">${t}<em>${c}</em></button>`;
         const nz = x => x ? x.toLocaleString() : '';
         const row = r => {
             const d = dday(r.j.due_date), pg = this._jobProg(r.j);
             const col = d === null ? '#ff9f0a' : d < 0 ? '#ff453a' : d <= 3 ? '#ff9f0a' : 'var(--text-muted)';
-            return `<tr class="it-row${String(this.venSel) === String(r.v.id) ? ' on' : ''}" onclick="app.selectVendor('${r.v.id}')">
+            return `<tr class="it-row${String(this.venSel) === String(r.v.id) ? ' on' : ''}" data-id="${r.j.id}" onclick="app.selectVendor('${r.v.id}')">
+                <td class="it-c"><input class="it-ck" type="checkbox" ${this._venJobPicked?.has(String(r.j.id)) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="app.pickVenJob('${r.j.id}',this.checked)"></td>
                 <td class="nw">${esc(day(r.j.due_date) ? this.formatDateToUI(day(r.j.due_date)) : '')} <span style="color:${col};font-weight:600">${esc(dueLabel(r))}</span></td>
                 <td class="bd">${esc(r.j.title || r.j.item_name || '작업')}</td>
                 <td>${this._jobBrandName(r.j) ? `<span class="ven-chip">${esc(this._jobBrandName(r.j))}</span>` : '<span style="color:var(--text-muted)">미연결</span>'}</td>
@@ -19181,16 +19240,17 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <div class="mp-find"><i class="ph ph-magnifying-glass"></i>
                     <input value="${esc(this.venQ || '')}" placeholder="작업·생산처·단계" oninput="app.venFind(this.value)"></div>`)}
             ${this._venModeTabs()}
+            ${(this._venJobPicked && this._venJobPicked.size) ? `<div class="bulk-bar"><b>${this._venJobPicked.size}건 골랐습니다</b><button class="mbtn pri" onclick="app.showBulkJobProgress()"><i class="ph ph-checks"></i> 완료수량·확인일</button><span class="pill-sp"></span><button class="mbtn" onclick="app.pickAllVenJobs(false)">고르기 풀기</button></div>` : ''}
             <div class="it-pills prod-pills">${tab('', '전체', all.length)}${tab('late', '납기 지남', n('late'))}${tab('soon', '7일 안', n('soon'))}${tab('nodue', '납기 미정', n('nodue'))}${tab('later', '그 뒤', n('later'))}</div>
             ${this._mobileTblTools('venjobs', tableCols)}
             ${fb ? `<div class="prod-chips">${fb}</div>` : ''}
             <div class="prod-cnt-note"><i class="ph ph-info"></i> 공장에 넣은 작업 중 완료 처리 안 된 것만 셉니다. 잔량 = 발주 − 완료.</div>
             <div class="it-scroll prod-scroll">
-                <table class="it-tbl prod-tbl"><thead><tr>
+                <table class="it-tbl prod-tbl"><thead><tr><th class="it-c" title="골라서 완료수량·확인일 기록"><input class="it-ck" type="checkbox" ${list.length && list.every(r => this._venJobPicked?.has(String(r.j.id))) ? 'checked' : ''} onchange="app.pickAllVenJobs(this.checked)"></th>
                     ${this._thead('venjobs', tableCols.map(([k, label]) => [k, label, ['ordered', 'done', 'left'].includes(k) ? 'num' : '']))}
                 </tr></thead>
                 <tbody>${list.length ? list.map(row).join('')
-                    : `<tr><td colspan="9" class="it-none">${all.length ? '조건에 맞는 작업이 없습니다' : '진행 중인 생산 작업이 없습니다 — 상품 관리에서 제품을 [생산 넣기] 하면 여기 뜹니다'}</td></tr>`}</tbody>
+                    : `<tr><td colspan="10" class="it-none">${all.length ? '조건에 맞는 작업이 없습니다' : '진행 중인 생산 작업이 없습니다 — 상품 관리에서 제품을 [생산 넣기] 하면 여기 뜹니다'}</td></tr>`}</tbody>
                 </table>
             </div>
         </div>`;
@@ -20914,6 +20974,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             } else {
                 const row = { style_name: name, style_no: cfg.styleNo || null, config: cfg, version: nextVer, status: '작성 중', ...stamp };
                 if (fork) { if (cur.item_id) row.item_id = cur.item_id; if (cur.brand_id) row.brand_id = cur.brand_id; }
+                if (!fork && this._cloneTechPackSource?.brand_id) row.brand_id = this._cloneTechPackSource.brand_id;
                 const { data, error } = await this._tpWrite(r => this.supabase.from('tech_packs').insert([r]).select('id').single(), row);
                 if (error) throw error;
                 if (data && data.id) this._editingTechPackId = data.id;
@@ -20927,18 +20988,31 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             return;
         }
         await this.ensureTechPacks(true);
+        this._cloneTechPackSource = null;
         this.showToast(msg);
     }
 
     // ----- 작업지시서 목록 화면 -----
-    newTechPack() { this.sampleConfig = defaultSampleConfig(); this._editingTechPackId = null; this.switchView('sample_maker'); }
+    newTechPack() { this.sampleConfig = defaultSampleConfig(); this._editingTechPackId = null; this._cloneTechPackSource = null; this.switchView('sample_maker'); }
     openTechPack(id) {
         const t = (this._techPacks || []).find(x => x.id === id);
         if (isUploadPack(t)) return this.openTechPackFile(id);
         if (!t || !t.config) { this.showToast('설정을 불러올 수 없습니다'); return; }
         this.sampleConfig = JSON.parse(JSON.stringify(t.config));
         this._editingTechPackId = id;
+        this._cloneTechPackSource = null;
         this.switchView('sample_maker');
+    }
+    cloneTechPack(id) {
+        const t = (this._techPacks || []).find(x => String(x.id) === String(id));
+        try {
+            const copy = clonedTechPack(t);
+            this.sampleConfig = copy.config;
+            this._editingTechPackId = null;
+            this._cloneTechPackSource = { id: copy.sourceId, brand_id: copy.brand_id };
+            this.switchView('sample_maker');
+            this.showToast(`${t.style_name || '작업지시서'}를 복제했습니다 — 이름·품번을 확인하고 저장하세요`);
+        } catch (e) { this.showToast(e.message || String(e)); }
     }
     printTechPack(id) {
         const t = (this._techPacks || []).find(x => x.id === id);
@@ -21651,28 +21725,55 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         if (it && it.quote_id) this.showQuoteModal(it.quote_id);
     }
 
-    //  생산 투입 — 공장과 작업지시서가 정해져 있어야 넣는다(생산현황 규칙과 같다)
-    async itemToVendor(id) {
-        const it = (this.pItems || []).find(x => String(x.id) === String(id)); if (!it) return;
-        if (!it.vendor_id) { this.showToast('먼저 표에서 공장을 고르세요'); return; }
-        if (!it.tech_pack_id) { this.showToast('작업지시서를 먼저 만들어야 생산에 투입됩니다'); return; }
-        const had = this._itemJobs(it).filter(j => j.status !== 'done');
-        if (had.length) { this.showToast(`이미 생산현황에 있습니다 — ${had[0].vname || ''} · ${had[0].stage || ''}`); return; }   // 같은 제품 이중 투입 막기
-        const row = {
-            vendor_id: it.vendor_id, title: it.name || '무제', stage: '진행중',
-            //  C-c ③ 납기는 제품 출고예정일이 원본 — 작업에 사본을 적지 않는다(화면은 _linkJobDue 로 제품 값을 본다)
-            due_date: null, tech_pack_id: it.tech_pack_id, item_id: it.id,
-            job_type: /샘플/.test(it.status || '') ? '샘플' : '본생산',
-        };
-        if (this._toVendorBusy === it.id) return;   // 더블클릭 — 서버 유일 제약(126)이 최종 방어
-        this._toVendorBusy = it.id;
+    //  생산 투입 — 단건과 일괄 모두 같은 확인창에서 발주수량을 한 번 적고 그 값이 생산현황으로 이어진다.
+    async itemToVendor(id) { return this.showProductionInsert([id]); }
+    async bulkItemsToVendor() { return this.showProductionInsert([...(this._itemPicked || [])]); }
+    async showProductionInsert(ids) {
+        if (!ids?.length) { this.showToast('생산에 투입할 제품을 고르세요'); return; }
+        if (!this._quotesLoaded && !this._quotesLoading) await this.loadQuotes();
+        const jobs = (this.vendors || []).flatMap(v => v.jobs || []);
+        const plan = productionEligibility(this.pItems || [], ids, jobs);
+        if (!plan.ready.length) { this.showToast(plan.skipped[0]?.reason || '생산에 투입할 수 있는 제품이 없습니다'); return; }
+        const c = document.getElementById('global-modal-container'); if (!c) return;
+        const esc = s => this._vesc(s);
+        const vendor = id => ((this.vendors || []).find(v => String(v.id) === String(id)) || {}).name || '공장 미지정';
+        const skip = plan.skipped.length ? `<div class="prod-bulk-skip"><b>${plan.skipped.length}개 제외</b> · ${plan.skipped.slice(0, 4).map(x => `${esc(x.item?.name || x.id)}(${esc(x.reason)})`).join(' · ')}${plan.skipped.length > 4 ? ` 외 ${plan.skipped.length - 4}개` : ''}</div>` : '';
+        c.innerHTML = `<div class="glass modal-content fade-in vmodal prod-bulk-modal">
+            <h2><i class="ph ph-factory"></i> 생산 투입</h2>
+            <p class="prod-bulk-note"><b>${plan.ready.length}개 제품</b>을 생산현황에 올립니다. 발주수량은 여기서 한 번만 확인하면 후속 화면에 그대로 표시됩니다.</p>
+            ${skip}<div class="prod-bulk-list">${plan.ready.map(it => { const qty = suggestedProductionQty(it, this.quotes || []); return `<label><span><b>${esc(it.name || '무제')}</b><small>${esc(vendor(it.vendor_id))}${qty ? ` · 연결 견적 ${qty}개` : ' · 발주수량 확인 필요'}</small></span>
+                    <input class="login-input prod-qty" type="number" min="1" step="1" data-id="${esc(it.id)}" value="${qty || ''}" placeholder="발주수량"></label>`; }).join('')}</div>
+            <div class="prod-bulk-actions"><button class="btn-secondary" onclick="app.closeGlobalModal()">취소</button>
+                <button class="btn-primary" onclick="app.saveProductionInsert()">${plan.ready.length}개 생산 투입</button></div>
+        </div>`;
+        c.style.display = 'flex';
+        this._productionInsertIds = plan.ready.map(x => String(x.id));
+    }
+    async saveProductionInsert() {
+        if (this._toVendorBusy) return;
+        const ids = this._productionInsertIds || [];
+        const jobs = (this.vendors || []).flatMap(v => v.jobs || []);
+        const plan = productionEligibility(this.pItems || [], ids, jobs);
+        const quantities = Object.fromEntries([...document.querySelectorAll('.prod-qty')].map(el => [String(el.dataset.id), el.value]));
+        let rows;
+        try { rows = productionRows(plan.ready, quantities); }
+        catch (e) { this.showToast(e.message || String(e)); return; }
+        if (!rows.length) { this.showToast('다른 화면에서 먼저 투입되어 새로 올릴 제품이 없습니다'); return; }
+        this._toVendorBusy = true;
         let error;
-        try { ({ error } = await this._vjWrite(r => this.supabase.from('vendor_jobs').insert([r]), row)); } finally { this._toVendorBusy = null; }
-        if (error && error.code === '23505') { await this.loadVendors(); this.showToast('이미 같은 공장에 진행 중인 작업이 있습니다 — 다른 사람이 먼저 올렸을 수 있어요'); return; }
-        if (error) { this.showToast('투입 실패: ' + error.message); return; }
-        if ((it.status || '') !== '메인투입') await this.setItem(id, 'status', '메인투입');
-        await this.loadVendors();
-        this.showToast(`생산현황에 올렸습니다 — ${row.title}`);
+        try { ({ error } = await this._vjWrite(r => this.supabase.from('vendor_jobs').insert(r), rows)); }
+        finally { this._toVendorBusy = false; }
+        if (error?.code === '23505') { await this.loadVendors(); this.showToast('같은 공장에 이미 진행 중인 제품이 있습니다 — 목록을 새로 불렀으니 다시 확인하세요'); return; }
+        if (error) { this.showToast('생산 투입 실패: ' + error.message); return; }
+        const changed = plan.ready.filter(it => (it.status || '') !== '메인투입').map(it => it.id);
+        if (changed.length) {
+            const { error: stErr } = await this.supabase.from('product_items').update({ status: '메인투입' }).in('id', changed);
+            if (!stErr) (this.pItems || []).forEach(it => { if (changed.includes(it.id)) it.status = '메인투입'; });
+            else this.showToast(`생산 작업은 ${rows.length}건 만들었지만 제품 상태 ${changed.length}건은 바꾸지 못했습니다: ${stErr.message}`);
+        }
+        this._itemPicked = new Set(); this._productionInsertIds = [];
+        this.closeGlobalModal(); await this.loadVendors();
+        this.showToast(`${rows.length}개 제품을 발주수량과 함께 생산현황에 올렸습니다`);
     }
 
     // ── 노션에서 옮겨오기 ─────────────────────────────────
@@ -22108,6 +22209,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <select class="it-sel" onchange="app.bulkItems('vendor_id',this.value);this.selectedIndex=0">
                     <option value="">공장 정하기…</option>
                     ${vendors.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select>
+                <button class="mbtn pri" onclick="app.bulkItemsToVendor()"><i class="ph ph-factory"></i> 생산 투입</button>
                 <span class="pill-sp"></span>
                 <button class="mbtn danger" onclick="app.bulkDeleteItems()">지우기</button>
                 <button class="mbtn" onclick="app.pickAllRows(false)">고르기 풀기</button>
@@ -22255,7 +22357,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <td><b class="tp-st ${stCls[this._tpStatus(t)] || 'w'}">${esc(this._tpStatus(t))}</b></td>
                 <td class="nw">${esc(t.updated_by || '')}${t.updated_by ? ' · ' : ''}${esc(this._tpWhen(t).slice(5, 10).replace('-', '/') || '—')}</td>
                 <td>${esc(brandOf(t))}</td>
-                <td class="nw tp-act"><button class="mbtn" onclick="event.stopPropagation();app.openTechPack('${t.id}')">열기</button><button class="mbtn" onclick="event.stopPropagation();app.previewTechPack('${t.id}')">미리보기</button></td>
+                <td class="nw tp-act"><button class="mbtn" onclick="event.stopPropagation();app.openTechPack('${t.id}')">열기</button><button class="mbtn" onclick="event.stopPropagation();app.previewTechPack('${t.id}')">미리보기</button>${up ? '' : `<button class="mbtn" onclick="event.stopPropagation();app.cloneTechPack('${t.id}')">복제</button>`}</td>
             </tr>`;
         };
         const flt = this._fltBadge ? this._fltBadge('tech_packs') : '';

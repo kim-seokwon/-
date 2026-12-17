@@ -4753,6 +4753,16 @@ body:not(.light) .ntoast .nt-ac button.pri{background:#0a84ff;color:#fff}
   background:rgba(10,132,255,.08);border-bottom:.5px solid var(--card-border)}
 .bulk-bar>b{font-size:12px;font-weight:800;color:#0a84ff;white-space:nowrap}
 .bulk-bar .it-sel{border-color:var(--card-border);background:var(--card-bg);max-width:150px}
+.prod-bulk-modal{width:min(92vw,680px);max-height:min(82vh,760px);padding:22px;display:flex;flex-direction:column;gap:12px}
+.prod-bulk-modal h2{margin:0 !important;font-size:17px !important}.prod-bulk-note{margin:0;color:var(--text-muted);font-size:13px;line-height:1.55}
+.prod-bulk-skip{padding:9px 11px;border-radius:9px;background:rgba(255,159,10,.11);color:#b45309;font-size:12px;line-height:1.45}
+.prod-bulk-day{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;font-weight:750}.prod-bulk-day .login-input{width:170px}
+.prod-bulk-list{overflow:auto;border:1px solid var(--card-border);border-radius:11px;background:rgba(var(--tint),.018)}
+.prod-bulk-list>label{display:grid;grid-template-columns:minmax(0,1fr) 140px;align-items:center;gap:14px;padding:10px 12px;border-bottom:1px solid var(--card-border)}
+.prod-bulk-list>label:last-child{border-bottom:0}.prod-bulk-list b{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prod-bulk-list small{display:block;margin-top:3px;color:var(--text-muted);font-size:11px}.prod-bulk-list .login-input{width:100%;text-align:right}
+.prod-bulk-actions{display:flex;justify-content:flex-end;gap:8px}.prod-bulk-actions button{padding:9px 16px;border-radius:9px}
+@media(max-width:600px){.prod-bulk-modal{width:calc(100vw - 24px);padding:16px;max-height:88vh}.prod-bulk-list>label{grid-template-columns:minmax(0,1fr) 105px;gap:8px}.prod-bulk-day .login-input{width:145px}}
 
 /* 칸 거르기 (엑셀 결) */
 .it-tbl th{position:relative;padding-right:20px !important}
