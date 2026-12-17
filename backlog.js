@@ -69,6 +69,7 @@ export function buildBacklog(input = {}) {
     const now = input.now || new Date(), today = input.today || ymd(new Date(now.getTime() + 9 * 3600000));
     const rows = [], add = (kind, id, severity, title, detail, view, extra = {}) => rows.push({ kind, id: `${kind}:${id}`, severity, title, detail, view, ...extra });
     const brands = input.brands || [], brandName = id => brands.find(b => String(b.id) === String(id))?.name || '';
+    const seasonLabel = typeof input.seasonLabel === 'function' ? input.seasonLabel : p => p?.name || '시즌';
 
     // 1~3 촬영일·오픈일·샘플 점검. shootPlan은 화면/텔레그램과 같은 판정기를 쓴 결과다.
     if (input.shootReady !== false) (input.shoot?.missing || []).forEach(s => {
@@ -82,7 +83,7 @@ export function buildBacklog(input = {}) {
     const notes = input.notes || [], seasons = (input.seasons || []).filter(activeSeason);
     if (input.notesReady !== false) seasons.forEach(p => {
         const mine = notes.filter(n => String(n.product_id || noteMeta(n).proj || '') === String(p.id));
-        if (!mine.some(n => noteMeta(n).embed === 'season-home')) add('season_home', p.id, 'warn', `${p.name} 시즌페이지를 만드세요`, '기본 페이지를 만들면 사라집니다.', 'notes', { ref: p.id, brandId: p.brand_id, season: true });
+        if (!mine.some(n => noteMeta(n).embed === 'season-home')) add('season_home', p.id, 'warn', `${seasonLabel(p)} 시즌페이지를 만드세요`, '기본 페이지를 만들면 사라집니다.', 'notes', { ref: p.id, brandId: p.brand_id, season: true });
         mine.forEach(n => {
             const m = noteMeta(n), due = asDay(m.due);
             if (!m.step || m.status === '완료' || !openCheck(String(n.body || '').replace(/^<!--p .*?-->\n?/, ''))) return;

@@ -3198,6 +3198,7 @@ class BhasApp {
         //  환불을 또 빼면 이중 차감) / 환불 = 결제·입금 후 취소 전부(배송 전 취소 + 반품). 입금 전 취소는 환불 아님(주문금액에만).
         // 084 가 아직 안 깔린 DB(net_sales_amount = 실결제 − 환불)여도 매출이 같게 실결제로 직접 센다.
         const financialDaily = this.salesAggData?.financialDaily || [];
+        const paidDaily = this.salesAggData?.daily || [];
         const hasRefundSplit = financialDaily.some(r => r.cancel_amount != null);   // 078 칸: 취소 / 반품환불
         const financialFor = (from, to) => financialDaily.filter(r => r.d >= from && r.d <= to).reduce((a, r) => ({
             order: a.order + (Number(r.order_amount) || 0),
@@ -3215,24 +3216,32 @@ class BhasApp {
             net: a.net + (Number(r.actual_paid_amount) || 0),
             count: a.count + (Number(r.order_count) || 0),
         }), { order: 0, paid: 0, gross: 0, refund: 0, refundN: 0, unpaidN: 0, unpaid: 0, cancel: 0, cancelN: 0, ret: 0, retN: 0, retPend: 0, net: 0, count: 0 });
+        const paidFor = (from, to) => paidDaily.filter(r => r.d >= from && r.d <= to).reduce((a, r) => ({
+            paid: a.paid + (Number(r.paid_amt ?? r.amt) || 0),
+            count: a.count + (Number(r.paid_cnt ?? r.cnt) || 0),
+        }), { paid: 0, count: 0 });
         const revOrders = (this.orders || []).filter(o => o.order_date && o.pay_amount != null && notCancelled(o));
         const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 6);
         const sumBetween = (from, to) => revOrders.filter(o => { const d = localYMD(o.order_date); return d >= from && d <= to; }).reduce((s, o) => s + Number(o.pay_amount || 0), 0);
         const hasFinancial = financialDaily.length > 0;
+        const hasPaidDaily = paidDaily.length > 0;
         //  재무 일집계는 첫 화면을 막지 않고 뒤에서 받는다(A3). 받는 중엔 최신 500건 폴백 숫자 대신 '…'.
         // 주문·재무 조회가 아직 안 끝났거나 실패한 것은 0원·0건이 아니다.
         // 예전에는 loadOrders 실패가 orders=[]로만 남아 실제 주문이 있어도 '주문 없음'·0원으로 그려졌다.
         const ordersPending = !this._ordersLoaded || (!!this._ordersLoading && !(this.orders || []).length);
         const ordersFailed = !!this._ordersError && !(this.orders || []).length;
         const summaryUnavailable = (ordersPending || ordersFailed) && !this.salesAggData;
-        const finWait = !hasFinancial && (!!this._finLoading || ordersPending || ordersFailed);
+        const finWait = !hasFinancial && !hasPaidDaily && (!!this._finLoading || ordersPending || ordersFailed);
         const wonF = v => finWait ? '…' : won(v);
         const todayFinancial = financialFor(todayStr, todayStr);
         const weekFinancial = financialFor(localYMD(weekAgo), todayStr);
         const monthFinancial = financialFor(monthKey + '-01', todayStr);
-        const todaySales = hasFinancial ? todayFinancial.net : sumBetween(todayStr, todayStr);
-        const weekSales = hasFinancial ? weekFinancial.net : sumBetween(localYMD(weekAgo), todayStr);
-        const monthSales = hasFinancial ? monthFinancial.net : sumBetween(monthKey + '-01', todayStr);
+        const todayPaid = paidFor(todayStr, todayStr);
+        const weekPaid = paidFor(localYMD(weekAgo), todayStr);
+        const monthPaid = paidFor(monthKey + '-01', todayStr);
+        const todaySales = hasFinancial ? todayFinancial.net : hasPaidDaily ? todayPaid.paid : sumBetween(todayStr, todayStr);
+        const weekSales = hasFinancial ? weekFinancial.net : hasPaidDaily ? weekPaid.paid : sumBetween(localYMD(weekAgo), todayStr);
+        const monthSales = hasFinancial ? monthFinancial.net : hasPaidDaily ? monthPaid.paid : sumBetween(monthKey + '-01', todayStr);
 
         // ── 브랜드별 / 채널별 (이번달) ──
         const monthRev = revOrders.filter(o => localYMD(o.order_date).startsWith(monthKey));
@@ -3390,18 +3399,18 @@ class BhasApp {
 
         // ── BI 스타일: 스파크라인 · KPI카드 · 도넛 · 일별차트 ──
         const daysBackSeries = fn => { const a = []; for (let i = 13; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); a.push(fn(localYMD(d))); } return a; };
-        const salesSpark = daysBackSeries(ds => sumBetween(ds, ds));
-        const orderSpark = daysBackSeries(ds => revOrders.filter(o => localYMD(o.order_date) === ds).length);
+        const salesSpark = daysBackSeries(ds => hasPaidDaily ? paidFor(ds, ds).paid : sumBetween(ds, ds));
+        const orderSpark = daysBackSeries(ds => hasPaidDaily ? paidFor(ds, ds).count : revOrders.filter(o => localYMD(o.order_date) === ds).length);
         const yStr = localYMD(new Date(today.getTime() - 864e5));
-        const ydaySales = sumBetween(yStr, yStr);
+        const ydaySales = hasPaidDaily ? paidFor(yStr, yStr).paid : sumBetween(yStr, yStr);
         const todayDelta = ydaySales ? Math.round((todaySales - ydaySales) / ydaySales * 100) : null;
         const pwFrom = new Date(today); pwFrom.setDate(pwFrom.getDate() - 13);
         const pwTo = new Date(today); pwTo.setDate(pwTo.getDate() - 7);
-        const prevWeekSales = sumBetween(localYMD(pwFrom), localYMD(pwTo));
+        const prevWeekSales = hasPaidDaily ? paidFor(localYMD(pwFrom), localYMD(pwTo)).paid : sumBetween(localYMD(pwFrom), localYMD(pwTo));
         const weekDelta = prevWeekSales ? Math.round((weekSales - prevWeekSales) / prevWeekSales * 100) : null;
         //  this.orders 는 최신 500건뿐이라 한 달 주문이 500건을 넘으면 잘린다 → 이번달 전량 집계(_loadNewRepeat)가 있으면 그 수를 쓴다.
         const nr = (this._newRepeat && this._newRepeat.monthKey === monthKey) ? this._newRepeat : null;
-        const monthOrdersCnt = nr ? nr.total : monthRev.length;
+        const monthOrdersCnt = hasPaidDaily ? monthPaid.count : nr ? nr.total : monthRev.length;
         const monthOrdersText = (ordersPending || ordersFailed) ? '…' : monthOrdersCnt.toLocaleString();
         const pct = n => monthOrdersCnt ? Math.round(n / monthOrdersCnt * 100) : 0;
         const nrRows = nr ? [['└ 신규', `${nr.neu.toLocaleString()}건 · ${pct(nr.neu)}%`], ['└ 재구매', `${nr.rep.toLocaleString()}건 · ${pct(nr.rep)}%`], ...(nr.unk ? [['└ 미분류', `${nr.unk.toLocaleString()}건`]] : [])] : [];
@@ -4332,6 +4341,10 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             onclick="app.sortTbl('${view}','${k}')" title="눌러서 줄 세우기${filterable ? ' · 깔때기로 거르기' : ''}">${esc(label)}${srt.k === k ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}${filterable ? `<button class="th-f"
             onclick="app.openTblFilter(event,'${view}','${k}','${this._jsq(label)}')" title="${esc(label)} 거르기"><i class="ph${flt[k] ? '-fill' : ''} ph-funnel"></i></button>` : ''}</th>`).join('');
     }
+    _mobileTblTools(view, cols) {
+        const { srt, flt } = this._tblState(view), esc = s => this._vesc(s);
+        return `<div class="mobile-tbl-tools" aria-label="표 거르기와 정렬">${cols.map(([k, label]) => `<span class="mobile-tbl-col${flt[k] ? ' flt' : ''}${srt.k === k ? ' srt' : ''}"><button onclick="app.sortTbl('${view}','${k}')">${esc(label)}${srt.k === k ? `<i class="ph ph-caret-${srt.dir > 0 ? 'up' : 'down'}"></i>` : ''}</button><button aria-label="${esc(label)} 거르기" onclick="app.openTblFilter(event,'${view}','${k}','${this._jsq(label)}')"><i class="ph${flt[k] ? '-fill' : ''} ph-funnel"></i></button></span>`).join('')}</div>`;
+    }
     //  거르고 줄 세운 결과 — val(row, key) 가 그 칸의 값을 돌려준다
     _applyTbl(view, rows, val, base) {
         const { srt, flt } = this._tblState(view);
@@ -4587,9 +4600,11 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             //  9: 숫자는 운영 품목(active · 테스트 아님)만 — 표·경고·주간 브리핑과 같은 함수(invRules.invCounts)
             const c = this._invCounts();
             const cur = this.invSelectedBrand || 'all', low = !!this.invLow;
+            const reNeg = (c.reorderRows || []).filter(r => INV.isNeg(r.i)).length;
+            const lowLabel = reNeg && c.reorder === reNeg ? '실사 먼저' : reNeg ? '재발주·실사 필요' : '재발주 필요';
             return `<div class="m3-h">보기</div>
                 ${R(!low && cur === 'all', '전체', c.all, `app.navPick('inventory','brd','all')`, 0, 'ph-tray')}
-                ${R(low, '재발주 필요', c.reorder, `app.navPick('inventory','low')`, 0, 'ph-warning-diamond')}
+                ${R(low, lowLabel, c.reorder, `app.navPick('inventory','low')`, 0, 'ph-warning-diamond')}
                 ${S('브랜드별', 'invbrd', brands.map(b => R(!low && String(cur) === String(b.id), b.name,
                     c.byBrand[String(b.id)] || 0, `app.navPick('inventory','brd','${b.id}')`, 1, b.brand_color)).join('')
                     + (c.byBrand[''] ? R(!low && cur === 'none', '브랜드 미지정', c.byBrand[''], `app.navPick('inventory','brd','none')`, 1) : ''))}`;
@@ -5952,6 +5967,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             channelHealth: this.chanHealth || [], channelReady: !this._chErr,
             sourceErrors: { 메모: this._canMenu('notes') && (this._backlogNotesError || this._ds('notes').phase === 'failed'), 할일: this._canMenu('reminders') && this._backlogProjectTodosError, 인스타: this._canMenu('sns') && !this._backlogIgLoaded, 캘린더회차: this._canMenu('calendar') && this._routineOccurrencesError, 수집상태: !!this._chErr },
             viewer: this.currentUser, allowedBrandIds: [...(this._allowedBrandIds?.() || [])],
+            seasonLabel: p => this._seasonLabel(p),
         });
         return rows.filter(r => r.view === 'home' || this._canMenu(r.view));
     }
@@ -7928,7 +7944,10 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         const flowTo = yearMode ? (partialYear ? todayYMD : `${cy}-12-31`) : `${cy}-${pad2(cmo)}-${pad2(dayCut)}`;
         const finRowsF = this.salesAggData?.financialDaily || [];
         const finOK = bf === 'ALL' && !_allowedNames && finRowsF.length > 0;
-        const finWhy = bf !== 'ALL' || _allowedNames ? '전체 브랜드에서만 — 재무 집계가 브랜드로 안 나뉨' : '재무 일집계를 아직 못 받음(불러오는 중이거나 서버 084 없음)';
+        const finWhy = bf !== 'ALL' || _allowedNames ? '전체 브랜드를 선택하면 볼 수 있습니다'
+            : this._finLoading ? '재무 일집계를 불러오는 중입니다'
+            : this._finError ? '재무 일집계를 불러오지 못했습니다 · 위 동기화를 눌러 다시 시도하세요'
+            : '재무 일집계가 아직 없습니다 · 관리자에게 데이터 확인을 요청하세요';
         const finF = finRowsF.filter(r => r.d >= flowFrom && r.d <= flowTo).reduce((a, r) => ({
             order: a.order + (Number(r.order_amount) || 0),
             paid: a.paid + (Number(r.actual_paid_amount) || 0),
@@ -12979,7 +12998,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)} <span style="color:var(--text-muted);font-size:.72rem">진행 ${m.items}개</span></span>
                 <span style="margin-left:auto;color:#f59e0b;font-weight:700;white-space:nowrap">${[m.noShoot ? '촬영일' : '', m.noOpen ? '오픈일' : ''].filter(Boolean).join('·')} 없음</span>
                 <button class="mbtn" onclick="app.askSeasonSteps('${m.id}')" style="white-space:nowrap">날짜 넣기</button></div>`).join('');
-        const orphan = sp.orphanItems ? `<div style="font-size:.78rem;color:var(--text-muted);padding-top:6px">시즌에 안 묶인 진행 중 제품 <b style="color:#f59e0b">${sp.orphanItems}개</b> — 촬영 점검에서 빠집니다 <span style="color:var(--primary);cursor:pointer" onclick="app.switchView('items')">제품리스트 →</span></div>` : '';
+        const orphan = sp.orphanItems ? `<div style="font-size:.78rem;color:var(--text-muted);padding-top:6px">시즌에 안 묶인 진행 중 제품 <b style="color:#f59e0b">${sp.orphanItems}개</b> — 촬영 점검에서 빠집니다 <span style="color:var(--primary);cursor:pointer" onclick="app.openSeasonItems('NONE')">해당 ${sp.orphanItems}개 보기 →</span></div>` : '';
         return `<div class="shoot-card">
             <div style="font-size:.76rem;color:var(--text-muted);margin-bottom:2px">7일 안 촬영 · 샘플을 눌러 상태를 바꾸세요</div>
             ${shoots || '<div style="font-size:.82rem;color:var(--text-muted);padding:.5rem 0">7일 안에 잡힌 촬영이 없습니다</div>'}
@@ -15034,6 +15053,8 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <td class="cs-brand"><span class="cs-brand-chip" title="${esc([brandName, t.purchase_from].filter(Boolean).join(' · '))}">${esc(brandLabel)}</span></td>
                 <td class="nw cs-order-no">${t.order_no ? `${esc(t.order_no)}${t.channel_order_id ? ' <i class="ph ph-link" title="주문 연결됨" style="color:#0a84ff"></i>' : ''}${this._csShipLine(t)}` : ''}</td>
                 <td title="${esc([t.product_name, t.exchange_product && `교환: ${t.exchange_product}`].filter(Boolean).join(' · '))}">${esc(t.product_name || '')}${partLabel(t.items, t.items_total) ? ` <span class="cs-part">${esc(partLabel(t.items, t.items_total))}</span>` : ''}${t.exchange_product ? ` <span class="mu">→</span> ${esc(t.exchange_product)}` : ''}</td>
+                <td class="nw">${esc(csAssigneeLabel(mockData.companies, t) || '미지정')}</td>
+                <td class="nw${late ? ' cs-late' : ''}">${esc(t.next_action_on || '미정')}</td>
                 <td><select class="it-sel it-st" style="color:${sc};border-color:${sc}44;background:${sc}1a"
                         onclick="event.stopPropagation()" onchange="app.setCSStatus('${t.id}',this.value)">
                     ${stOf(t).map(x => `<option value="${esc(x)}"${vs === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${csWaitingAt(t) || sl || late || t.assignee_id || t.assignee_name
@@ -15046,7 +15067,8 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             occurred_on: t.occurred_on || '', kind: t.kind || '', customer_name: t.customer_name || '',
             brand: this._brandNameById(t.brand_id) === '-' ? '' : this._brandNameById(t.brand_id),
             purchase_from: t.purchase_from || '', order_no: t.order_no || '',
-            product_name: t.product_name || '', status: viewStatus(t), wait: csWaitingAt(t) || (viewStatus(t) === '완료' ? '끝남' : ''), memo: t.memo || '',
+            product_name: t.product_name || '', assignee: csAssigneeLabel(mockData.companies, t) || '미지정',
+            next_action_on: t.next_action_on || '미정', status: viewStatus(t), wait: csWaitingAt(t) || (viewStatus(t) === '완료' ? '끝남' : ''), memo: t.memo || '',
         })[k2] ?? '', all);
         const shown = list.slice(0, 300);
         //  보이는 행의 원송장만 받는다(그린 뒤 — 받으면 다시 그림)
@@ -15077,10 +15099,11 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <table class="it-tbl"><thead><tr>${this._thead('cs', [
                     ['occurred_on', '접수일'], ['kind', '유형'], ['customer_name', '고객'], ['brand', '브랜드·구매처'],
                     ['order_no', '주문번호'], ['product_name', '상품'],
+                    ['assignee', '담당'], ['next_action_on', '다음 처리일'],
                     ['wait', '상태 · 지금 단계'], ['memo', '메모']])}
                 </tr></thead>
                 <tbody>${list.length ? shown.map(row).join('')
-                    : `<tr><td colspan="8" class="it-none ds-cell">${this.dsBlock('cs', all.length, 0, { what: 'CS', emptyTitle: '접수된 CS가 없습니다', onClear: 'app.csClearAll()',
+                    : `<tr><td colspan="10" class="it-none ds-cell">${this.dsBlock('cs', all.length, 0, { what: 'CS', emptyTitle: '접수된 CS가 없습니다', onClear: 'app.csClearAll()',
                         filterText: [filter !== '전체' && ({ 진행중: '진행 중', 날짜확인: '날짜 확인 필요', 처리일지남: '처리일 지남' }[filter] || filter), (this.csKind || 'ALL') !== 'ALL' && this.csKind, (this.csBrand || 'ALL') !== 'ALL' && this._brandNameById(this.csBrand), q && `“${q}”`].filter(Boolean).join(' · ') }) || '해당하는 건이 없습니다'}</td></tr>`}</tbody></table>
                 ${list.length > 300 ? `<div class="it-more">최근 300건만 보입니다 · 전체 ${list.length}건</div>` : ''}
             </div>
@@ -15918,9 +15941,11 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         //  끝나면 그 칸만 채우고 다시 그린다. 다시 불러온 사이 옛 응답이 덮지 않게 회차(gen)로 막는다.
         const gen = this._finGen = (this._finGen || 0) + 1;
         this._finLoading = true;
+        this._finError = false;
         let finRows;   // undefined = 아직, 그 외 = 받음(실패는 [])
         safe('dashboard_financial_daily').then(rows => {
             if (gen !== this._finGen) return;
+            this._finError = rows === null;
             finRows = rows || [];
             this._finLoading = false;
             if (this.salesAggData) this.salesAggData.financialDaily = finRows;
@@ -16949,7 +16974,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 //  F: 마이너스 품목은 수량부터 틀렸다 — 재발주 대상과 섞지 않고 '실사 먼저' 로 따로 센다(합 = 왼쪽 메뉴 숫자)
                 const buy = reorder.filter(r => !INV.isNeg(r.i)), count = reorder.length - buy.length;
                 return `<div class="warn-bar"><i class="ph ph-warning-diamond"></i>
-                <b>재발주 ${buy.length}품목${count ? ` · 실사 먼저 ${count}품목` : ''}</b>
+                <b>${buy.length ? `재발주 ${buy.length}품목${count ? ' · ' : ''}` : ''}${count ? `실사 먼저 ${count}품목` : ''}</b>
                 <span class="mu">안전재고 이하 ${buy.filter(r => r.low).length} · 품절 예상 ${buy.filter(r => !r.low).length}${count ? ' · 마이너스 품목은 실사 보정 뒤에 재발주를 판단하세요' : ''}</span>
                 ${buy.slice(0, 4).map(({ i, days }) => `<span>${this._vesc(i.name || i.sku || '-')}<em>${Number(i.on_hand) === 0 ? '품절' : days !== null ? `${days}일 후 품절` : '안전재고 이하'}</em></span>`).join('')}
                 ${buy.length > 4 ? `<span class="mu">외 ${buy.length - 4}</span>` : ''}
@@ -19121,6 +19146,8 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                 <td class="nw">${r.j.checked_at ? esc(day(r.j.checked_at).slice(5).replace('-', '/')) : '<span style="color:var(--text-muted)">미확인</span>'}</td>
             </tr>`;
         };
+        const tableCols = [['due', '납기'], ['title', '작업'], ['brand', '브랜드'], ['vendor', '생산처'], ['stage', '단계'],
+            ['ordered', '발주'], ['done', '완료'], ['left', '잔량'], ['checked', '최종 확인']];
         const fb = this._fltBadge('venjobs');
         return `<div class="mp">
             ${this._mpTop('생산 현황', `진행 중 작업 ${all.length}건`, `
@@ -19128,12 +19155,12 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                     <input value="${esc(this.venQ || '')}" placeholder="작업·생산처·단계" oninput="app.venFind(this.value)"></div>`)}
             ${this._venModeTabs()}
             <div class="it-pills prod-pills">${tab('', '전체', all.length)}${tab('late', '납기 지남', n('late'))}${tab('soon', '7일 안', n('soon'))}${tab('nodue', '납기 미정', n('nodue'))}${tab('later', '그 뒤', n('later'))}</div>
+            ${this._mobileTblTools('venjobs', tableCols)}
             ${fb ? `<div class="prod-chips">${fb}</div>` : ''}
             <div class="prod-cnt-note"><i class="ph ph-info"></i> 공장에 넣은 작업 중 완료 처리 안 된 것만 셉니다. 잔량 = 발주 − 완료.</div>
             <div class="it-scroll prod-scroll">
                 <table class="it-tbl prod-tbl"><thead><tr>
-                    ${this._thead('venjobs', [['due', '납기'], ['title', '작업'], ['brand', '브랜드'], ['vendor', '생산처'], ['stage', '단계'],
-                        ['ordered', '발주', 'num'], ['done', '완료', 'num'], ['left', '잔량', 'num'], ['checked', '최종 확인']])}
+                    ${this._thead('venjobs', tableCols.map(([k, label]) => [k, label, ['ordered', 'done', 'left'].includes(k) ? 'num' : '']))}
                 </tr></thead>
                 <tbody>${list.length ? list.map(row).join('')
                     : `<tr><td colspan="9" class="it-none">${all.length ? '조건에 맞는 작업이 없습니다' : '진행 중인 생산 작업이 없습니다 — 상품 관리에서 제품을 [생산 넣기] 하면 여기 뜹니다'}</td></tr>`}</tbody>
