@@ -1,3 +1,7 @@
+import { createClient } from '@supabase/supabase-js';
+import '@phosphor-icons/web/regular';
+import '@phosphor-icons/web/fill';
+import { loadMapLibrary, loadCaptureLibrary } from './optionalLibraries.js';
 import { mockData, STAGES } from './mockData.js';
 import { remFilter } from './remSearch.js';
 import { orderRangeOf, orderRangeBounds } from './orderRange.js';
@@ -87,7 +91,7 @@ const SNS_ADS_VISIBLE_COLS = 9;
 // Supabase 설정 (사용자 정보 입력 필요)
 const SUPABASE_URL = 'https://czaykmmwzlcisozmbxpl.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_JfMXgnspGcTtJKncR-l4gQ_XXzopFMk';
-const supabase = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // 운영 기준 시간대는 한국(Asia/Seoul). UTC의 월말/월초 경계 때문에
 // 8월 1일 새벽이 7월로 보이지 않도록 모든 화면 기준일을 여기서 만든다.
@@ -773,16 +777,11 @@ class BhasApp {
                 //  매출·주문이 한동안 0 으로 보였다. 셋을 같이 받는다.
                 (this._authReady || Promise.resolve(true)).then(ok => {
                     if (ok === false) return null;   // forceLogin 이 이미 로그인 화면으로 보냈다
-                    this.loadChannelHealth();   // 경고 띠 — 늦게 와도 되니 기다리지 않는다
-                    setTimeout(() => this.loadBacklogData(), 1400); // 셸·주문을 먼저, 밀린 일 보조자료는 뒤에서
-                    // 배열 식은 왼쪽부터 실행된다. 주문을 먼저 발사해야 초기자료 여러 표 뒤에 줄 서서
-                    // authenticated 8초 제한을 넘지 않는다(홈 최근 주문·실패 판정 최우선).
-                    return Promise.all([this.loadOrders(), this.loadInitialData(), this.loadMalls()]);
+                    return this._loadStartupData();
                 }).then((r) => {
                     if (r === null) return;
                     this._isInitialLoading = false;
                     this.requestRender();
-                    this._maybeMorning();
                 }).catch(err => {
                     // 데이터 로드 실패
                     this._isInitialLoading = false;
@@ -991,10 +990,12 @@ class BhasApp {
 
     // 렌더링 최적화: 디바운싱 적용
     requestRender() {
-        if (this._renderTimeout) clearTimeout(this._renderTimeout);
-        this._renderTimeout = setTimeout(() => {
+        // 연속 응답이 와도 그리기를 계속 뒤로 미루지 않고 다음 프레임에 한 번만 실행한다.
+        if (this._renderTimeout != null) return;
+        this._renderTimeout = requestAnimationFrame(() => {
+            this._renderTimeout = null;
             this.render();
-        }, 30); // 30ms 내 중복 호출 방지
+        });
     }
 
     // 아이콘만 보이는 버튼도 마우스를 올리면 동작을 알 수 있고, 손가락으로 누를 자리를 확보한다.
@@ -1673,6 +1674,25 @@ class BhasApp {
         this.syncStagesData();
     }
 
+    _loadStartupData() {
+        // 핵심 조회가 끝나기 전에 보조 조회 수십 개가 같은 연결 풀을 차지하지 않게 한다.
+        const user = this.currentUser;
+        this._startupCriticalPending = true;
+        const critical = [this.loadCS(), this.loadOrders()];
+        const initial = Promise.all([this.loadInitialData(), this.loadMalls(true)]);
+        Promise.allSettled([...critical, initial]).then(() => {
+            if (this.currentUser !== user) return;
+            this._startupCriticalPending = false;
+            this.requestRender();
+            this._loadMallHealth();
+            this.loadChannelHealth();
+            this.loadBacklogData();
+            this._maybeMorning();
+        });
+        // 메뉴와 CS는 매출 집계 응답을 기다리지 않고 쓸 수 있다.
+        return initial;
+    }
+
     async loadInitialData() {
         if (this.currentUser?.role === 'CLIENT') {
             try { await this._loadPartnerData(); } catch (_e) { this.showToast('데이터를 불러오는 중 오류가 발생했습니다.'); }
@@ -1694,6 +1714,10 @@ class BhasApp {
                 }
             }
 
+            const referenceData = Promise.allSettled([
+                this.supabase.from('companies').select('*'),
+                this.supabase.from('brands').select('*'),
+            ]);
             const { data: products, error: pError } = await query;
 
             if (pError) throw pError;
@@ -1728,15 +1752,13 @@ class BhasApp {
             });
 
             // 공통 데이터 로드
-            let companyQuery = this.supabase.from('companies').select('*');
-            if (this.currentUser && this.currentUser.role === 'CLIENT' && this.currentUser.brand_id) {
-                companyQuery = companyQuery.eq('brand_id', this.currentUser.brand_id);
-            }
-            const { data: companies, error: cError } = await companyQuery;
+            const [companyResult, brandResult] = await referenceData;
+            if (companyResult.status === 'rejected') throw companyResult.reason;
+            if (brandResult.status === 'rejected') throw brandResult.reason;
+            const { data: companies, error: cError } = companyResult.value;
             if (cError) throw cError;
-            mockData.companies = companies;
-
-            const { data: brands, error: bError } = await this.supabase.from('brands').select('*');
+            mockData.companies = companies || [];
+            const { data: brands, error: bError } = brandResult.value;
             if (bError) throw bError;
             mockData.brands = brands || [];
 
@@ -1892,11 +1914,9 @@ class BhasApp {
                     // 먼저 화면 전환 후 데이터 로드 (로드 실패해도 로그인은 유지)
                     this.showToast('성공적으로 로그인되었습니다.');
                     this.currentView = 'dashboard';
+                    this._startupCriticalPending = true;
                     this.render();
-                    this.loadChannelHealth();   // 수집 끊김 띠 — 자동로그인 쪽에만 있어서 빠져 있었다
-                    setTimeout(() => this.loadBacklogData(), 1400);
-                    try { await this.loadInitialData(); this.render(); } catch(e) {}
-                    this._maybeMorning();
+                    try { await this._loadStartupData(); this.render(); } catch(e) {}
                     return;
                 }
 
@@ -2011,7 +2031,7 @@ class BhasApp {
             if (sv && !this.wins.length) setTimeout(() => this.macOpen(sv), 0);
         }
         // 메모·할 일은 열고 나서 받으면 매번 기다린다 → 로그인 직후 뒤에서 미리 받아둔다
-        if (!this._prefetched) {
+        if (!this._prefetched && !this._startupCriticalPending) {
             this._prefetched = true;
             setTimeout(() => {
                 if (!this._noteLoaded && !this._noteLoading) this.loadNotes();
@@ -14585,6 +14605,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
     //  외부 수집 자료의 지연 기준 — 값은 dataState.STALE_MIN(실제 cron 주기에서 산출)
     _dsExt(src) { return { staleMin: STALE_MIN[src], requireSource: true, external: true }; }
     async loadCS() {
+        if (this._csLoading) return;
         if (!this._canMenu('cs') && !this._canMenu('orders')) { this.csList = []; this._csLoaded = true; this._csDenied = true; this.requestRender(); return; }
         this._csLoading = true;
         try {
@@ -14593,8 +14614,9 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
                     .order('occurred_on', { ascending: false }).order('created_at', { ascending: false }).limit(1000);
                 if (error) throw error; return data;
             });
-        } finally { this._csLoaded = true; }
-        this._csLoading = false; this.requestRender();
+        } finally {
+            this._csLoaded = true; this._csLoading = false; this.requestRender();
+        }
     }
     // 주문번호 표기 차이 — 직원은 하이픈·공백·ORD 를 빼거나 붙여 적는다(10-26 키디키디 "20250724-1209833" ↔ 202507241209833).
     //  알려진 형식만 넓힌다: cafe24 YYYYMMDD-NNNNNNN · 29cm ORDYYYYMMDD-NNNNNNN · eland 15자리 숫자. 그 외는 원문만(ORD1≠1, A-2≠A2).
@@ -15442,7 +15464,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         return { state: h.state, at, title: [at ? `마지막 수집 성공 ${at}` : '수집 성공 기록 없음', why, mall.alert_enabled === false ? '알림 꺼짐(일부러 끈 몰)' : ''].filter(Boolean).join(' · ') };
     }
 
-    async loadMalls() {
+    async loadMalls(deferHealth = false) {
         if (!this._canOrderData()) { this.malls = []; this.channelConnections = []; this._mallsLoaded = true; this.requestRender(); return; }
         this._mallsLoading = true;
         try {
@@ -15451,7 +15473,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             const r = await this._dsLoad('malls', '_mallRows', async () => {
                 const [mallsRes, statusRes] = await Promise.all([
                     this.supabase.from('malls').select('*').order('created_at', { ascending: true }),
-                    this.supabase.rpc('get_channel_operational_status'),
+                    deferHealth ? Promise.resolve({ data: {} }) : this.supabase.rpc('get_channel_operational_status'),
                 ]);
                 if (mallsRes.error) throw mallsRes.error;
                 return [{ mallsRes, statusRes }];
@@ -15466,11 +15488,31 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             (syncRes.data || []).forEach(s => { syncBy[s.mall_key] = s; });
             this.malls = (mallsRes.data || []).map(m => ({ ...m, ...(syncBy[m.mall_key] || {}) }));
             this.channelConnections = connectionRes.data || [];
-            [this.cm29Sync, this.pullSync] = await Promise.all([this._loadCm29Sync(this.malls), this._loadPullSync(this.malls)]);
+            if (!deferHealth) [this.cm29Sync, this.pullSync] = await Promise.all([this._loadCm29Sync(this.malls), this._loadPullSync(this.malls)]);
             this._mallsLoaded = true;
         } catch (e) { this._mallsLoaded = true; }   // 정상본 유지 — 화면은 ds.malls 상태로 실패/지연 표시
         this._mallsLoading = false;
         this.requestRender();
+    }
+    async _loadMallHealth() {
+        if (!this._canOrderData() || this._mallHealthLoading) return;
+        const user = this.currentUser;
+        this._mallHealthLoading = true;
+        try {
+            const [statusRes, cm29, pull] = await Promise.all([
+                this.supabase.rpc('get_channel_operational_status'),
+                this._loadCm29Sync(this.malls || []), this._loadPullSync(this.malls || []),
+            ]);
+            if (this.currentUser !== user) return;
+            if (!statusRes.error) {
+                const status = statusRes.data || {};
+                const byMall = Object.fromEntries((status.sync || []).map(s => [s.mall_key, s]));
+                this.malls = (this.malls || []).map(m => ({ ...m, ...(byMall[m.mall_key] || {}) }));
+                this.channelConnections = status.connections || [];
+            }
+            this.cm29Sync = cm29; this.pullSync = pull;
+        } catch (_) { /* 수집 상태를 못 읽어도 정상 몰 목록은 보존한다. */ }
+        finally { this._mallHealthLoading = false; this.requestRender(); }
     }
     _mallLabel(key) { const m = (this.malls || []).find(m => m.mall_key === key); return m ? m.label : (key || '-'); }
     _mallBrand(key) { const m = (this.malls || []).find(m => m.mall_key === key); if (!m) return null; return (mockData.brands || []).find(b => b.id === m.brand_id) || null; }
@@ -19201,8 +19243,10 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         this.initVendorMap();
     }
 
-    initVendorMap() {
-        if (typeof L === 'undefined') return;
+    async initVendorMap() {
+        if (!document.getElementById('vendor-map')) return;
+        let L;
+        try { L = await loadMapLibrary(); } catch (_) { this.showToast('지도를 불러오지 못했습니다. 다시 열어 주세요.'); return; }
         const el = document.getElementById('vendor-map');
         if (!el || el._leaflet_id) return;
         const DONGDAEMUN = [37.5686, 127.0093];
@@ -20256,8 +20300,10 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         setTimeout(() => this._mountPickMap(), 60);
     }
     //  위치 찍는 지도 — 팝업이든 오른쪽 칸이든 #vd-pickmap 만 있으면 붙는다
-    _mountPickMap() {
-        if (typeof L === 'undefined') return;
+    async _mountPickMap() {
+        if (!document.getElementById('vd-pickmap')) return;
+        let L;
+        try { L = await loadMapLibrary(); } catch (_) { this.showToast('지도를 불러오지 못했습니다. 다시 열어 주세요.'); return; }
         const el = document.getElementById('vd-pickmap');
         if (!el) return;
         //  한 번 붙다 만 자국이 남으면 다시 못 붙는다 — 지도가 실제로 없으면 자국을 지운다
@@ -22815,8 +22861,9 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         setTimeout(() => { try { w.print(); } catch (e) {} }, 400);
     }
     async saveQuoteImage(q) {
-        if (typeof html2canvas === 'undefined') { this.showToast('이미지 라이브러리 로딩 중입니다. 잠시 후 다시 시도하세요.'); return; }
         if (!this._cpDocReady()) return;
+        let html2canvas;
+        try { html2canvas = await loadCaptureLibrary(); } catch (_) { this.showToast('이미지 저장 도구를 불러오지 못했습니다. 다시 시도해 주세요.'); return; }
         const { css, body } = this._quoteDoc(q);
         const holder = document.createElement('div');
         holder.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff';
