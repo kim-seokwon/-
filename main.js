@@ -68,7 +68,7 @@ import { buildBacklog, meetingSchedule, isWeeklyMeetingRoutine, WEEKLY_MEETING_M
 import { isUnpaidCancel, isRefund, stateLabel as unpaidStateLabel, markUnpaid, claimCount, claimMallKeys, fetchClaims } from './orderRefund.js';
 import { fetchByMonth, fetchItems, itemPool } from './salesFetch.js';
 import { COMPANY_FIELDS, companyOf, companyProblems, fmtBizNo, toSupplier, bankLine } from './companyInfo.js';
-import { MENU_GROUPS, ALWAYS_SHOWN, menuAccessOf, normalizeMenuAccess, menuName } from './menuNames.js';
+import { MENU_GROUPS, ALWAYS_SHOWN, menuAccessOf, normalizeMenuAccess, menuName, effectiveMenuAccess } from './menuNames.js';
 import { latestItems, isNewer, unsavedText, isEditedField } from './releaseNotes.js';
 import { UI_PREF_KEY, UI_OPTIONS, normalizeUiPrefs, parseUiPrefs, fontZoom, detailWidth, startViewFor, startChoices } from './uiPrefs.js';
 import { VF_BUCKET, VF_ACCEPT, phonesOf, callNumberOf, telHref, validateBizFile, bizFilePath, bizFileKind, vendorContacts, vendorMissing } from './vendorContact.js';
@@ -1952,7 +1952,7 @@ class BhasApp {
         ];
         // 계정별 세분화 권한(menu_access) 반영: 설정돼 있으면 그 목록으로 가시성 결정.
         // 단 계정/브랜드 관리는 항상 MASTER 전용(보안), 할일은 항상 노출. 없으면(null) 역할 기본값 유지.
-        const ma = Array.isArray(this.currentUser?.menu_access) ? this.currentUser.menu_access : null;
+        const ma = effectiveMenuAccess(this.currentUser?.menu_access);
         if (ma) {
             menuItems.forEach(it => {
                 if (it.id === 'user_management' || it.id === 'brand_management' || it.id === 'feedback') it.visible = role === 'MASTER';
@@ -1961,7 +1961,7 @@ class BhasApp {
                 //  (전엔 여기서 true 로 켜서 고객사에도 CS·메모·연락처가 열렸다 → 역할 기본값 그대로 둔다)
                 //  최소 권한 메뉴(끌 수 없음) = 할 일·설정·제품리스트. CS·지출·메모·거래처는 끄면 서버(128 can_menu)도 막는다.
                 else if (['all_todos', 'reminders', 'settings', 'items'].includes(it.id)) { /* 역할 기본값 유지 */ }
-                else it.visible = ma.includes(it.id);
+                else it.visible = ma.has(it.id);
             });
         }
         return menuItems;
@@ -1972,8 +1972,8 @@ class BhasApp {
         const u = this.currentUser, role = u?.role;
         if (role === 'MASTER') return true;
         if (role !== 'STAFF') return false;
-        const ma = Array.isArray(u?.menu_access) ? u.menu_access : null;
-        return !ma || ['all_todos', 'reminders', 'settings', 'items'].includes(id) || ma.includes(id);   // 최소 권한 메뉴 = 128 can_menu·auth.ts MENU_ALWAYS 와 같게
+        const ma = effectiveMenuAccess(u?.menu_access);
+        return !ma || ['all_todos', 'reminders', 'settings', 'items'].includes(id) || ma.has(id);   // 최소 권한 메뉴 = 128 can_menu·auth.ts MENU_ALWAYS 와 같게
     }
     //  몰 목록을 읽을 수 있나(128 can_order_data — 고객 정보 없음)
     _canOrderData() {
@@ -1995,7 +1995,7 @@ class BhasApp {
     // 화면 id → 계정별 menu_access id. 숨은/묶음 화면도 한 기준으로 판정한다.
     _viewMenuKey(view) {
         return ({
-            all_todos: 'reminders', timeline: 'dashboard', sample_maker: 'tech_packs',
+            all_todos: 'reminders', timeline: 'dashboard',
             makers: 'contacts', crm: 'analysis', news: 'sns',
             set_adrules: 'sns', set_alerts: 'integrations', set_account: 'settings',
         })[view] || view;
@@ -6045,6 +6045,9 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
     //  사용자가 닫으면 그 날 하루는 다시 안 띄운다(매번 가리면 일을 못 한다).
     //  큰 띠는 주문·홈·연동(주문 수집을 직접 보거나 가장 많이 보는 화면)에서만. 그 밖의 화면(지출·재고·CS…)은 한 줄 작은 표시 — 일을 가리지 않게.
     _syncWarnBar(view) {
+        const canIntegration = this._canMenu('integrations'), canOrders = this._canMenu('orders');
+        //  수집 상태를 볼 메뉴가 둘 다 꺼진 직원에게 권한 밖 경고·링크를 보이지 않는다.
+        if (this.currentUser?.role === 'STAFF' && !canIntegration && !canOrders) return '';
         const rows = (this.chanHealth || []).filter(r => r.status !== 'ok');
         if (!rows.length) return '';
         let hidden = this._syncWarnHidden;
@@ -6062,13 +6065,13 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             return `<div class="syncwarn small" style="--wc:${worst}" title="${this._vesc(txt.replace(/<[^>]+>/g, ''))}">
             <i class="ph ph-warning"></i>
             <span>주문 수집 ${down ? `끊김 ${down}` : `지연 ${rows.length}`}${down && rows.length > down ? ` · 지연 ${rows.length - down}` : ''}</span>
-            <button onclick="app.switchView('integrations')">보기</button>
+            <button onclick="app.switchView('${canIntegration ? 'integrations' : 'orders'}')">보기</button>
         </div>`;
         }
         return `<div class="syncwarn" style="--wc:${worst}">
             <i class="ph ph-warning-octagon"></i>
             <span>주문 수집이 멈춘 채널이 있습니다 — ${txt}</span>
-            ${view === 'integrations' ? '' : `<button onclick="app.switchView('integrations')">연동 화면 보기</button>`}
+            ${view === 'integrations' ? '' : `<button onclick="app.switchView('${canIntegration ? 'integrations' : 'orders'}')">${canIntegration ? '연동 화면 보기' : '주문 화면 보기'}</button>`}
             <button class="x" title="오늘은 그만 보기" onclick="app.hideSyncWarn()"><i class="ph ph-x"></i></button>
         </div>`;
     }

@@ -16,11 +16,20 @@ export interface AuthedUser {
 // 128 can_menu / can_do 와 같은 규칙(서버 함수에서 쓰는 쪽). MASTER 는 전부.
 //  최소 권한 메뉴(끌 수 없음) = 할 일·설정·제품리스트. CS·지출·메모·거래처는 끄면 막힌다(반려1-2).
 export const MENU_ALWAYS = ["all_todos", "reminders", "settings", "items"];
+const LEGACY_ADDED = ["tech_packs", "analysis", "sns"];
+const MENU_SCHEMA_V2 = "__menu_v2";
+function effectiveMenuAccess(ids: string[] | null | undefined): Set<string> | null {
+  if (!ids) return null;
+  const out = new Set(ids);
+  if (!out.has(MENU_SCHEMA_V2) && out.has("sample_maker") && !LEGACY_ADDED.some((id) => out.has(id))) LEGACY_ADDED.forEach((id) => out.add(id));
+  return out;
+}
 export function canMenu(u: AuthedUser, menu: string): boolean {
   if (u.role === "MASTER") return true;
   if (u.role !== "STAFF") return false;
-  if (!u.menu_access || MENU_ALWAYS.includes(menu)) return true;
-  return u.menu_access.includes(menu);
+  const ma = effectiveMenuAccess(u.menu_access);
+  if (!ma || MENU_ALWAYS.includes(menu)) return true;
+  return ma.has(menu);
 }
 // 128 can_access_brand 와 같은 규칙: MASTER 전부 · STAFF 는 brand_access 에 든 브랜드만 · CLIENT 는 자기 브랜드
 export function canBrand(u: AuthedUser, brandId: string | null | undefined): boolean {

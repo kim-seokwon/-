@@ -16,6 +16,19 @@ export const MENU_GROUPS = [
 export const MENU_ALWAYS = ['all_todos', 'reminders', 'settings', 'items'];
 export const ALWAYS_SHOWN = [['items', '상품 관리'], ['reminders', '할 일'], ['settings', '설정']];
 
+//  2026-11 초 계정 화면이 저장한 목록에는 당시 토글에 없던 세 키가 없다.
+//  sample_maker 는 있는데 아래 세 키가 하나도 없으면 '일부러 끔'이 아니라 옛 목록으로 본다.
+//  새 메뉴 권한 화면에서 한 번 저장하면 세 키가 명시되므로 그 뒤부터는 정확히 저장값을 따른다.
+export const LEGACY_ADDED = ['tech_packs', 'analysis', 'sns'];
+export const MENU_SCHEMA_V2 = '__menu_v2';
+export function effectiveMenuAccess(ids) {
+    if (!Array.isArray(ids)) return null;
+    const out = new Set(ids);
+    const legacy = !out.has(MENU_SCHEMA_V2) && out.has('sample_maker') && !LEGACY_ADDED.some(id => out.has(id));
+    if (legacy) LEGACY_ADDED.forEach(id => out.add(id));
+    return out;
+}
+
 const NAME = Object.fromEntries([...MENU_GROUPS.flatMap(s => s.items), ...ALWAYS_SHOWN,
     ['user_management', '사용자·권한'], ['brand_management', '브랜드'], ['feedback', '불편접수']]);
 export const menuName = (id, fallback) => NAME[id] || fallback || id;
@@ -24,7 +37,7 @@ export const assignableIds = () => MENU_GROUPS.flatMap(s => s.items.map(i => i[0
 //  저장할 menu_access — 고를 수 있는 id 만, 순서는 목록 순서로(같은 선택이면 같은 배열)
 export function normalizeMenuAccess(ids) {
     const want = new Set(ids || []);
-    return assignableIds().filter(id => want.has(id));
+    return [...assignableIds().filter(id => want.has(id)), MENU_SCHEMA_V2];
 }
 
 //  계정 하나의 메뉴 상태 — { mode:'all'|'role'|'custom', on:Set, off:[id] }
@@ -33,10 +46,10 @@ export function normalizeMenuAccess(ids) {
 export function menuAccessOf(user) {
     const all = assignableIds();
     if (!user || user.role === 'MASTER') return { mode: 'all', on: new Set(all), off: [] };
-    const ma = Array.isArray(user.menu_access) ? user.menu_access : null;
+    const ma = effectiveMenuAccess(user.menu_access);
     if (!ma) return user.role === 'STAFF'
         ? { mode: 'role', on: new Set(all), off: [] }
         : { mode: 'role', on: new Set(['dashboard']), off: all.filter(x => x !== 'dashboard') };
-    const on = new Set(ma.filter(x => all.includes(x)));
+    const on = new Set([...ma].filter(x => all.includes(x)));
     return { mode: 'custom', on, off: all.filter(x => !on.has(x)) };
 }
