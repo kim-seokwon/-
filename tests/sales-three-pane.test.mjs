@@ -96,7 +96,9 @@ test('반려1: 몰별은 실제 이름·건수만 그리고 이름 없는 행은
 test('주문 알림: 몰별 줄에 마지막 수집 시각과 끊김 빨간 점(orderAlerts.js syncHealth 와 같은 규칙)', () => {
     assert.match(main, /import \{ syncHealth as orderSyncHealth \} from '\.\/orderAlerts\.js'/);
     assert.match(main, /_mallNavRow\(on, x, click\)[\s\S]*?\{ down: '#ef4444', warn: '#f59e0b', ok: '#22c55e' \}/);
-    assert.match(main, /\[this\.cm29Sync, this\.pullSync\] = await Promise\.all/);
+    // 첫 화면을 막지 않도록 몰 로드 뒤 늦게 받는다(홈 로딩 개선)
+    assert.match(main, /_deferSyncHealth\(this\.malls\)/);
+    assert.match(main, /this\.cm29Sync = c; this\.pullSync = p;/);
 });
 
 test('주문 알림 반려1⑤: 몰별 보조줄은 짧게(오늘 시:분 · 아니면 월/일, 끊김엔 "마지막" 없음) — 1440 에서 안 잘림', () => {

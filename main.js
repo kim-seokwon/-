@@ -237,6 +237,7 @@ class BhasApp {
         document.querySelectorAll('#auth-bar, .sticky, #calc-pop, #noti-center, #launcher, #sticky-list, #ctx-menu')
             .forEach(el => el.remove());
         this.wins = []; this._stickiesRestored = false; this._orgIds = []; this._activeOrg = null; this._startOpened = false; this._acctInfo = undefined;
+        this._cancelSyncHealth();
         this.currentUser = null; this.currentView = 'login'; this._isInitialLoading = false;
         this.render();
     }
@@ -3587,6 +3588,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         document.getElementById('calc-pop')?.remove();
         this.wins = []; this._stickiesRestored = false; this._startOpened = false;   //  31 반려1: 다시 로그인하면 시작 페이지를 또 연다
         this._acctInfo = undefined;
+        this._cancelSyncHealth();
         this.setState({ currentUser: null, currentView: 'login', activeProjectId: null, selectedCompanyId: 'all' });
     }
     // ── 업데이트 확인 ────────────────────────────────────────
@@ -6042,24 +6044,31 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         this.requestRender();
     }
     //  경쟁사 인스타 수집 상태 — 알림센터용. SNS 화면을 안 열어도 알 수 있게 수집 띠와 같이 받는다
-    async loadCompHealth() {
-        if (!this._canMenu('sns') || this._compLoading) return;
-        this._compLoading = true;
+    async loadCompHealth(gen = this._compHealthGen, scope = this._syncScope()) {
+        if (!this._canMenu('sns') || this._compLoadingGen === gen) return;   // 같은 회차 중복만 막는다 — 새 회차는 옛 요청과 병렬 허용
+        this._compLoadingGen = gen;
+        const live = () => gen === this._compHealthGen && scope === this._syncScope() && !!this.currentUser;
         try {
             const q = () => this.supabase.from('sync_log').select('run_at,result,detail').eq('type', 'ig:competitors');
             const [last, ok] = await Promise.all([
                 q().order('run_at', { ascending: false }).limit(1),
                 q().or('result.eq.ok,detail->>ok.gt.0').order('run_at', { ascending: false }).limit(1),
             ]);
-            this.compSyncHealth = compSyncHealth(last.data || [], ok.data || [], { logErr: !!(last.error || ok.error) });
+            if (live()) this.compSyncHealth = compSyncHealth(last.data || [], ok.data || [], { logErr: !!(last.error || ok.error) });
         } catch (_e) {
-            this.compSyncHealth = compSyncHealth([], [], { logErr: true });
+            if (live()) this.compSyncHealth = compSyncHealth([], [], { logErr: true });
         }
-        this._compLoading = false;
-        this.requestRender();
+        if (this._compLoadingGen === gen) this._compLoadingGen = undefined;
+        if (live()) this.requestRender();
     }
     async loadChannelHealth() {
-        this.loadCompHealth();
+        //  경쟁사 수집 상태는 알림센터용 보조 — 홈 첫 조회와 겹치지 않게 늦춘다
+        clearTimeout(this._compHealthTimer);
+        const gen = this._compHealthGen = (this._compHealthGen || 0) + 1;
+        const scope = this._syncScope();
+        this._compHealthTimer = setTimeout(() => {
+            if (gen === this._compHealthGen && scope === this._syncScope() && this.currentUser) this.loadCompHealth(gen, scope);
+        }, 3000);
         if (this._chLoading) return;
         this._chLoading = true;
         try {
@@ -15442,8 +15451,32 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         return { state: h.state, at, title: [at ? `마지막 수집 성공 ${at}` : '수집 성공 기록 없음', why, mall.alert_enabled === false ? '알림 꺼짐(일부러 끈 몰)' : ''].filter(Boolean).join(' · ') };
     }
 
+    //  늦게 받는 수집 상태가 로그아웃·계정/조직 전환 뒤에 옛 값으로 덮지 못하게 회차(gen)와 사용자·조직을 같이 본다
+    _syncScope() { return `${this.currentUser?.id || ''}|${this._activeOrg || ''}`; }
+    _cancelSyncHealth() {
+        clearTimeout(this._syncHealthTimer); clearTimeout(this._compHealthTimer);
+        this._syncHealthGen = (this._syncHealthGen || 0) + 1;
+        this._compHealthGen = (this._compHealthGen || 0) + 1;
+        this.cm29Sync = undefined; this.pullSync = undefined; this.compSyncHealth = undefined;
+    }
+    _deferSyncHealth(malls) {
+        clearTimeout(this._syncHealthTimer);
+        const gen = this._syncHealthGen = (this._syncHealthGen || 0) + 1;
+        const scope = this._syncScope();
+        const live = () => gen === this._syncHealthGen && scope === this._syncScope() && !!this.currentUser;
+        this._syncHealthTimer = setTimeout(async () => {
+            if (!live()) return;
+            try {
+                const [c, p] = await Promise.all([this._loadCm29Sync(malls), this._loadPullSync(malls)]);
+                if (!live()) return;
+                this.cm29Sync = c; this.pullSync = p;
+                this.requestRender();
+            } catch (_e) { /* 표시 보조 자료 — 실패해도 화면은 그대로 */ }
+        }, 2500);
+    }
+
     async loadMalls() {
-        if (!this._canOrderData()) { this.malls = []; this.channelConnections = []; this._mallsLoaded = true; this.requestRender(); return; }
+        if (!this._canOrderData()) { this._cancelSyncHealth(); this.malls = []; this.channelConnections = []; this._mallsLoaded = true; this.requestRender(); return; }
         this._mallsLoading = true;
         try {
             // 동기화 원본 테이블에는 토큰이 있어 직접 읽지 않는다.
@@ -15466,8 +15499,10 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             (syncRes.data || []).forEach(s => { syncBy[s.mall_key] = s; });
             this.malls = (mallsRes.data || []).map(m => ({ ...m, ...(syncBy[m.mall_key] || {}) }));
             this.channelConnections = connectionRes.data || [];
-            [this.cm29Sync, this.pullSync] = await Promise.all([this._loadCm29Sync(this.malls), this._loadPullSync(this.malls)]);
+            //  '마지막 수집' 표시용 sync_log 조회(몰당 2~4건)는 홈 숫자에 필요 없다 — 첫 화면을 막지 않고 뒤에서 받는다.
+            //  받기 전엔 _mallPullHealth·cm29SyncState 가 '알 수 없음'으로 처리한다.
             this._mallsLoaded = true;
+            this._deferSyncHealth(this.malls);
         } catch (e) { this._mallsLoaded = true; }   // 정상본 유지 — 화면은 ds.malls 상태로 실패/지연 표시
         this._mallsLoading = false;
         this.requestRender();
