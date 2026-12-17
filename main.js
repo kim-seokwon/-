@@ -318,7 +318,10 @@ class BhasApp {
         if (devPreview) this._noTrack = true;   // 화면 검수는 사용 기록에 안 남긴다
         if (devPreview === 'backlog') {
             this._devPreviewBacklog = true; this._prefetched = true; this._isInitialLoading = false;
-            this.currentUser = { id: 'preview', name: '직원 미리보기', role: 'MASTER', company_id: 'preview' };
+            const previewQ = new URLSearchParams(location.search);
+            const previewRole = previewQ.get('role') || 'MASTER';
+            const previewMenus = previewQ.has('menus') ? (previewQ.get('menus') || '').split(',').filter(Boolean) : null;
+            this.currentUser = { id: 'preview', name: previewRole === 'STAFF' ? '직원 권한 미리보기' : '화면 검수', role: previewRole, company_id: 'preview', menu_access: previewMenus };
             this.currentView = 'home'; this._backlogLoaded = this._backlogNotesLoaded = this._backlogIgLoaded = true;
             this._backlogIgFresh = true; this._noteLoaded = this._remLoaded = this._invLoaded = this._vendorsLoaded = this._routinesLoaded = this._csLoaded = true;
             const b1={id:'preview-hhh',name:'하이헤이호'}, b2={id:'preview-lohi',name:'로하이스튜디오'}, b3={id:'preview-tovee',name:'토비'};
@@ -1451,6 +1454,11 @@ class BhasApp {
         if (viewId === 'news') { this.snsMode = 'news'; viewId = 'sns'; }
         //  생산처 중분류는 없어졌다 — 옛 링크는 거래처(생산처 분류)로 넘긴다
         if (viewId === 'makers') { this.contactCat = this._makerLinkCat(); viewId = 'contacts'; }
+        // 사이드바뿐 아니라 홈 카드·옛 바로가기·알림 링크도 같은 메뉴 권한으로 막는다.
+        if (this.currentUser && !this._viewAllowed(viewId)) {
+            this.showToast('이 계정에는 이 화면 권한이 없습니다.');
+            return;
+        }
         // 맥 모드: 바탕화면(홈)의 블록을 누르면 그 화면이 창으로 열린다.
         if (this.macMode && this.currentUser) {
             if (viewId === 'home') { this.macShowDesktop(); return; }
@@ -1984,10 +1992,24 @@ class BhasApp {
         if ((role === 'MASTER' || role === 'STAFF') && this._canOrderRows()) set.add('crm');   // CRM 은 주문 원본 RPC — 128 require_menu 와 같게
         return set;
     }
-    //  파트너(CLIENT)는 허용된 화면만 연다 — 독·전체 메뉴·모두 찾기 어디로 와도 막는다(자료는 099 가 DB 에서 막는다)
+    // 화면 id → 계정별 menu_access id. 숨은/묶음 화면도 한 기준으로 판정한다.
+    _viewMenuKey(view) {
+        return ({
+            all_todos: 'reminders', timeline: 'dashboard', sample_maker: 'tech_packs',
+            makers: 'contacts', crm: 'analysis', news: 'sns',
+            set_adrules: 'sns', set_alerts: 'integrations', set_account: 'settings',
+        })[view] || view;
+    }
+    // 파트너와 직원 모두 허용된 화면만 연다 — 사이드·독·검색·바로가기·직접 호출이 같은 기준이다.
     _viewAllowed(view) {
-        if (this.currentUser?.role !== 'CLIENT') return true;
-        return view === 'home' || this._menuViewSet().has(view);
+        const role = this.currentUser?.role;
+        if (!role || view === 'home' || view === 'login') return true;
+        if (role === 'MASTER') return true;
+        if (role === 'STAFF') {
+            if (['set_org', 'brand_management', 'user_management', 'set_menu', 'feedback'].includes(view)) return false;
+            return this._canMenu(this._viewMenuKey(view));
+        }
+        return role === 'CLIENT' && this._menuViewSet().has(view);
     }
     //  사용설명서 항목 → 실제로 열 화면. 판매·생산 묶음은 묶음 안에서 허용된 첫 탭, 아니면 그 id. 허용된 게 없으면 null
     _helpManualTarget(id) {
@@ -3186,7 +3208,7 @@ class BhasApp {
         const syncTimes = (this.malls || []).map(m => m.last_order_synced_at).filter(Boolean).map(t => new Date(t).getTime());
         const lastSync = syncTimes.length ? Math.max(...syncTimes) : null;
         const syncMins = lastSync != null ? Math.floor((Date.now() - lastSync) / 60000) : null;
-        const syncAgoTxt = syncMins == null ? '동기화 정보 없음'
+        const syncAgoTxt = syncMins == null ? (this._staffOpsLimited ? '수집 시각은 관리자 화면에서 확인' : '동기화 정보 없음')
             : syncMins < 1 ? '방금 동기화'
                 : syncMins < 60 ? `${syncMins}분 전 동기화`
                     : `${Math.floor(syncMins / 60)}시간 ${syncMins % 60}분 전 동기화`;
@@ -15465,6 +15487,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
     _mallPullHealth(k) {
         const mall = (this.malls || []).find(x => String(x.mall_key) === String(k));
         const rec = (this.pullSync || {})[k];
+        if (mall && !rec && this._staffOpsLimited) return { state: 'unknown', at: null, title: '상세 수집 시각은 관리자 화면에서 확인할 수 있습니다' };
         if (!mall || !rec) return { state: 'unknown', at: null, title: '' };
         if (rec.failed) return { state: 'unknown', at: null, title: '수집 기록을 못 읽었습니다' };
         const okAts = [rec.lastOk, mall.last_order_synced_at].filter(Boolean).sort();
@@ -15539,6 +15562,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             if (!r.rows) { if (!r.state.lastGood) { this.malls = []; this.channelConnections = []; } throw r.state.error; }
             const { mallsRes, statusRes } = r.rows[0];
             //  동기화 상태 RPC 는 관리자 전용 — STAFF 는 실패해도 몰 목록은 보인다(수집 시각만 모름)
+            this._staffOpsLimited = this.currentUser?.role === 'STAFF' && !!statusRes.error;
             const status = statusRes.error ? {} : (statusRes.data || {});
             const syncRes = { data: status.sync || [] };
             const connectionRes = { data: status.connections || [] };
@@ -22329,6 +22353,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             }
             const connection = (this.channelConnections || []).find(x => x.brand_id === brand.id && x.channel === ch.key);
             if (mall?.connected || connection?.status === 'connected') return `<div style="display:inline-flex;flex-direction:column;gap:3px;align-items:center">${ch.key === '29cm' && mall ? cm29Badge(mall) : factBadge(mall)}<button class="integ-channel-connect" data-brand="${brand.id}" data-channel="${ch.key}" style="font-size:0.66rem;border:0;background:transparent;color:var(--text-muted);cursor:pointer;margin-top:2px">설정</button></div>`;
+            if (this._staffOpsLimited && !connection) return `<div style="display:inline-flex;flex-direction:column;gap:3px;align-items:center"><span style="font-size:0.7rem;font-weight:700;color:var(--text-muted)">● 관리자 확인</span><small style="font-size:0.58rem;color:var(--text-muted)">상세 연동 상태는 관리자 화면에서 확인</small></div>`;
             const pending = connection?.status === 'credentials_saved' || connection?.status === 'auth_required';
             const failed = connection?.status === 'error';
             if (pending || failed) return `<div style="display:inline-flex;flex-direction:column;gap:4px;align-items:center"><span style="font-size:0.7rem;font-weight:700;color:${failed ? '#ef4444' : '#f59e0b'}">${failed ? '● 오류' : '○ 인증 필요'}</span><button class="integ-channel-connect" data-brand="${brand.id}" data-channel="${ch.key}" style="font-size:0.7rem;padding:4px 9px;border-radius:7px;border:1px solid var(--card-border);background:transparent;color:var(--primary);cursor:pointer">다시 연동</button>${reqHint(ch.key)}</div>`;
@@ -22340,13 +22365,14 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             if (ch.key === 'cafe24') return mall && mall.connected ? '연동' : mall ? '미인증' : '미연동';
             const c = (this.channelConnections || []).find(x => x.brand_id === brand.id && x.channel === ch.key);
             if (mall?.connected || c?.status === 'connected') return '연동';
+            if (this._staffOpsLimited && !c) return '관리자 확인';
             if (c?.status === 'error') return '오류';
             if (c?.status === 'credentials_saved' || c?.status === 'auth_required') return '대기';
             return '미연동';
         };
         const iq = (this.integQ || '').trim().toLowerCase();
         const brandsQ = iq ? brands.filter(b => String(b.name || '').toLowerCase().includes(iq)) : brands;
-        const ST_RANK = { 연동: 0, 대기: 1, 미인증: 2, 오류: 3, 미연동: 4 };
+        const ST_RANK = { 연동: 0, 대기: 1, 미인증: 2, 오류: 3, '관리자 확인': 4, 미연동: 5 };
         const shown = this._applyTbl('integrations', brandsQ, (b, k) => k === 'brand' ? (b.name || '')
             : k === 'courier' ? ((this.brandCouriers || {})[b.id] || '우체국')
             : k.startsWith('ch:') ? stOf(b, channels.find(c => c.key === k.slice(3))) : '', brands);
