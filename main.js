@@ -774,8 +774,7 @@ class BhasApp {
                 //  매출·주문이 한동안 0 으로 보였다. 셋을 같이 받는다.
                 (this._authReady || Promise.resolve(true)).then(ok => {
                     if (ok === false) return null;   // forceLogin 이 이미 로그인 화면으로 보냈다
-                    this.loadChannelHealth();   // 경고 띠 — 늦게 와도 되니 기다리지 않는다
-                    setTimeout(() => this.loadBacklogData(), 1400); // 셸·주문을 먼저, 밀린 일 보조자료는 뒤에서
+                    this._scheduleHomeAux();   // 경고 띠·밀린 일·조간은 홈 숫자가 뜬 뒤에, 시차를 두고
                     // 배열 식은 왼쪽부터 실행된다. 주문을 먼저 발사해야 초기자료 여러 표 뒤에 줄 서서
                     // authenticated 8초 제한을 넘지 않는다(홈 최근 주문·실패 판정 최우선).
                     return Promise.all([this.loadOrders(), this.loadInitialData(), this.loadMalls()]);
@@ -783,7 +782,6 @@ class BhasApp {
                     if (r === null) return;
                     this._isInitialLoading = false;
                     this.requestRender();
-                    this._maybeMorning();
                 }).catch(err => {
                     // 데이터 로드 실패
                     this._isInitialLoading = false;
@@ -1680,6 +1678,21 @@ class BhasApp {
             return;
         }
         try {
+            //  회사·브랜드·자료실은 상품 조회와 상관없다 — 상품 → 6개 표 → 이 셋으로 줄 서던 것을 같이 출발시킨다(홈 로딩)
+            let companyQuery = this.supabase.from('companies').select('*');
+            if (this.currentUser && this.currentUser.role === 'CLIENT' && this.currentUser.brand_id) {
+                companyQuery = companyQuery.eq('brand_id', this.currentUser.brand_id);
+            }
+            let globalDocQuery = this.supabase.from('global_documents').select('*');
+            if (this.currentUser && this.currentUser.role === 'CLIENT' && this.currentUser.brand_id) {
+                globalDocQuery = globalDocQuery.eq('brand_id', this.currentUser.brand_id);
+            } else {
+                //  ㉒ 반려1: STAFF 도 담당 브랜드 + 브랜드 없는 문서만 받는다(화면 보조 필터 — 서버 권한은 아님, 자료실 상세에 따로 표기)
+                const _ab = this._allowedBrandIds();
+                if (_ab) globalDocQuery = _ab.size ? globalDocQuery.or(`brand_id.is.null,brand_id.in.(${[..._ab].join(',')})`) : globalDocQuery.is('brand_id', null);
+            }
+            const commonP = Promise.all([companyQuery, this.supabase.from('brands').select('*'), globalDocQuery]);
+            commonP.catch(() => {});   // 상품 쪽에서 먼저 실패해도 처리 안 된 거부로 남기지 않는다
             // 시즌 데이터 로드
             let query = this.supabase
                 .from('products')
@@ -1728,28 +1741,12 @@ class BhasApp {
                 };
             });
 
-            // 공통 데이터 로드
-            let companyQuery = this.supabase.from('companies').select('*');
-            if (this.currentUser && this.currentUser.role === 'CLIENT' && this.currentUser.brand_id) {
-                companyQuery = companyQuery.eq('brand_id', this.currentUser.brand_id);
-            }
-            const { data: companies, error: cError } = await companyQuery;
+            // 공통 데이터(위에서 같이 출발시킨 것)
+            const [{ data: companies, error: cError }, { data: brands, error: bError }, { data: globalDocs }] = await commonP;
             if (cError) throw cError;
             mockData.companies = companies;
-
-            const { data: brands, error: bError } = await this.supabase.from('brands').select('*');
             if (bError) throw bError;
             mockData.brands = brands || [];
-
-            let globalDocQuery = this.supabase.from('global_documents').select('*');
-            if (this.currentUser && this.currentUser.role === 'CLIENT' && this.currentUser.brand_id) {
-                globalDocQuery = globalDocQuery.eq('brand_id', this.currentUser.brand_id);
-            } else {
-                //  ㉒ 반려1: STAFF 도 담당 브랜드 + 브랜드 없는 문서만 받는다(화면 보조 필터 — 서버 권한은 아님, 자료실 상세에 따로 표기)
-                const _ab = this._allowedBrandIds();
-                if (_ab) globalDocQuery = _ab.size ? globalDocQuery.or(`brand_id.is.null,brand_id.in.(${[..._ab].join(',')})`) : globalDocQuery.is('brand_id', null);
-            }
-            const { data: globalDocs } = await globalDocQuery;
             mockData.globalDocuments = globalDocs || [];
 
             this.syncStagesData();
@@ -1894,10 +1891,8 @@ class BhasApp {
                     this.showToast('성공적으로 로그인되었습니다.');
                     this.currentView = 'dashboard';
                     this.render();
-                    this.loadChannelHealth();   // 수집 끊김 띠 — 자동로그인 쪽에만 있어서 빠져 있었다
-                    setTimeout(() => this.loadBacklogData(), 1400);
                     try { await this.loadInitialData(); this.render(); } catch(e) {}
-                    this._maybeMorning();
+                    this._scheduleHomeAux();   // 수집 끊김 띠·밀린 일·조간 — 자동 로그인과 같은 예약(초기 자료 뒤)
                     return;
                 }
 
@@ -5887,6 +5882,8 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             } catch (_e) { this._backlogProjectTodosError = true; }
         })());
         if (force && this._canOrderData()) jobs.push(this.loadChannelHealth());
+        await new Promise(r => setTimeout(r, 900));   // 한꺼번에 12건을 쏘지 않고 두 묶음으로 나눈다
+        if (!this.currentUser) { this._backlogLoading = false; return; }
         if (this._canMenu('notes') && (!this._backlogNotesLoaded || force)) jobs.push((async () => {
             const all = async make => {
                 const rows = [];
@@ -5962,7 +5959,7 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         if (!this.currentUser || this.currentUser.role === 'CLIENT') return '';
         const rows = this._backlogItems(), top = rows[0], esc = s => this._vesc(s);
         this._syncBacklogHomeVisit(view, rows);
-        if (!rows.length) return this._backlogLoading ? '<div class="backlog-bar loading"><i class="ph ph-spinner"></i><span>밀린 일을 확인하는 중…</span></div>' : '';
+        if (!rows.length) return (this._backlogLoading || this._backlogPending) ? '<div class="backlog-bar loading"><i class="ph ph-spinner"></i><span>밀린 일을 확인하는 중…</span></div>' : '';
         return `<div class="backlog-bar ${esc(top.severity)}" data-view="${esc(view)}">
             <span class="backlog-count">밀린 일 ${rows.length}</span><button class="backlog-top" onclick="app.goBacklog('${esc(top.id)}')"><b>${esc(top.title)}</b><small>${esc(top.detail)}</small></button>
             <button class="backlog-all" onclick="app.openBacklog()">전체 보기</button></div>`;
@@ -6066,9 +6063,13 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         clearTimeout(this._compHealthTimer);
         const gen = this._compHealthGen = (this._compHealthGen || 0) + 1;
         const scope = this._syncScope();
-        this._compHealthTimer = setTimeout(() => {
-            if (gen === this._compHealthGen && scope === this._syncScope() && this.currentUser) this.loadCompHealth(gen, scope);
-        }, 3000);
+        let waited = 0;
+        const go = () => {
+            if (!(gen === this._compHealthGen && scope === this._syncScope() && this.currentUser)) return;
+            if ((this._isInitialLoading || this._ordersLoading) && waited < 30000) { waited += 700; this._compHealthTimer = setTimeout(go, 700); return; }
+            this.loadCompHealth(gen, scope);
+        };
+        this._compHealthTimer = setTimeout(go, 700);
         if (this._chLoading) return;
         this._chLoading = true;
         try {
@@ -15451,6 +15452,24 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         return { state: h.state, at, title: [at ? `마지막 수집 성공 ${at}` : '수집 성공 기록 없음', why, mall.alert_enabled === false ? '알림 꺼짐(일부러 끈 몰)' : ''].filter(Boolean).join(' · ') };
     }
 
+    //  홈 숫자(주문·매출 뷰)가 다 뜬 뒤에 fn 을 돌린다 — 보조 조회가 첫 화면 조회와 겹쳐 줄 서지 않게(12-17 실측).
+    //  기다리는 동안 로그아웃·계정 전환이 있으면 버린다. 30초 넘게 안 끝나도 그냥 돌린다.
+    _afterHomeReady(fn, delay = 0) {
+        const scope = this._syncScope(); let waited = 0;
+        const tick = () => {
+            if (!this.currentUser || scope !== this._syncScope()) return;
+            if ((this._isInitialLoading || this._ordersLoading) && waited < 30000) { waited += 500; setTimeout(tick, 500); return; }
+            setTimeout(() => { if (this.currentUser && scope === this._syncScope()) fn(); }, delay);
+        };
+        setTimeout(tick, 500);
+    }
+    //  자동·수동 로그인 공통 — 홈에 필요 없는 보조 조회를 홈 숫자 뒤로 예약한다
+    _scheduleHomeAux() {
+        this._backlogPending = true;   // 밀린 일 막대는 그동안 '확인하는 중'으로 보인다
+        this._afterHomeReady(() => this.loadChannelHealth(), 0);
+        this._afterHomeReady(() => { this._backlogPending = false; this.loadBacklogData(); }, 1200);
+        this._afterHomeReady(() => this._maybeMorning(), 2500);   // 조간(조회 약 25건)
+    }
     //  늦게 받는 수집 상태가 로그아웃·계정/조직 전환 뒤에 옛 값으로 덮지 못하게 회차(gen)와 사용자·조직을 같이 본다
     _syncScope() { return `${this.currentUser?.id || ''}|${this._activeOrg || ''}`; }
     _cancelSyncHealth() {
@@ -15458,21 +15477,26 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
         this._syncHealthGen = (this._syncHealthGen || 0) + 1;
         this._compHealthGen = (this._compHealthGen || 0) + 1;
         this.cm29Sync = undefined; this.pullSync = undefined; this.compSyncHealth = undefined;
+        this._backlogPending = false;
     }
     _deferSyncHealth(malls) {
         clearTimeout(this._syncHealthTimer);
         const gen = this._syncHealthGen = (this._syncHealthGen || 0) + 1;
         const scope = this._syncScope();
         const live = () => gen === this._syncHealthGen && scope === this._syncScope() && !!this.currentUser;
-        this._syncHealthTimer = setTimeout(async () => {
+        let waited = 0;
+        const go = async () => {
             if (!live()) return;
+            //  첫 화면(홈 숫자)이 다 뜬 뒤에 보낸다 — 고정 2.5초에 보내면 아직 줄 선 조회와 겹친다(12-17 실측)
+            if ((this._isInitialLoading || this._ordersLoading) && waited < 30000) { waited += 700; this._syncHealthTimer = setTimeout(go, 700); return; }
             try {
                 const [c, p] = await Promise.all([this._loadCm29Sync(malls), this._loadPullSync(malls)]);
                 if (!live()) return;
                 this.cm29Sync = c; this.pullSync = p;
                 this.requestRender();
             } catch (_e) { /* 표시 보조 자료 — 실패해도 화면은 그대로 */ }
-        }, 2500);
+        };
+        this._syncHealthTimer = setTimeout(go, 700);
     }
 
     async loadMalls() {
@@ -15729,13 +15753,15 @@ ${ordersFailed ? '<div class="home-load-failed"><b>주문을 불러오지 못했
             // 홈·전역찾기·재고 요약이 쓰는 주문 500건. raw(JSON 원문, 주문당 약 13KB)는
             // 화면이 쓰지 않는 큰 칸이고 op_status/fin_*가 같은 판정을 보존하므로 첫 로드에서 제외한다.
             const ORDER_BOOT_COLS = 'id,channel,mall_key,order_id,order_date,buyer_name,receiver_name,receiver_phone,receiver_zipcode,receiver_address,pay_amount,channel_status,op_status,status,courier,invoice_no,memo,collected_at,shipped_at,order_amount,actual_paid_amount,refund_amount,refunded_at,fin_order_amount,fin_unpaid,fin_is_return,fin_return_done';
-            const { data: ordersData, error } = await this.supabase.from('channel_orders')
-                .select(ORDER_BOOT_COLS).order('order_date', { ascending: false }).limit(500);
+            //  홈 KPI(매출 뷰)가 주문 500건 응답을 기다렸다 12초 뒤에야 출발했다(12-17 실측) — 같이 출발시킨다.
+            //  주문 요청을 먼저 내보내고(응답은 기다리지 않고) 바로 매출 뷰를 출발시킨다 — 둘 다 진행 중.
+            //  .then 을 바로 불러야 요청이 이 자리에서 실제로 나간다(Promise.resolve 는 한 박자 늦춘다).
+            const ordersReq = this.supabase.from('channel_orders')
+                .select(ORDER_BOOT_COLS).order('order_date', { ascending: false }).limit(500).then(r => r);
+            aggP = this._reloadSalesAgg(true);
+            const { data: ordersData, error } = await ordersReq;
             if (error) throw error;
             const list = ordersData || [];
-            // 무거운 매출 뷰 6개를 먼저 던지면 이 핵심 주문 요청이 DB 풀에서 함께 밀린다.
-            // 주문 500건 응답을 받은 뒤 집계를 시작해 홈의 최근 주문·실패 판정을 우선한다.
-            aggP = this._reloadSalesAgg(true);
             const [items] = await Promise.all([
                 this._itemsFor(list.map(o => o.id)),   // 전량(24,000행) 대신 이 500건 것만
                 aggP,                                  // 매출은 서버 집계본만(주문 원본 안 받음)

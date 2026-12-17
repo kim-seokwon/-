@@ -105,7 +105,8 @@ test('홈 첫 주문 조회는 화면에 필요한 칸만 받고 큰 raw 원문�
     assert.ok(cols.includes(key), `필수 주문 칸 누락: ${key}`);
   }
   assert.ok(!cols.includes('raw'));
-  assert.ok(loadSrc.indexOf('.select(ORDER_BOOT_COLS)') < loadSrc.indexOf('aggP = this._reloadSalesAgg(true)'), '핵심 주문 요청보다 매출 뷰를 먼저 시작하면 안 됨');
+  assert.ok(loadSrc.indexOf('.select(ORDER_BOOT_COLS)') < loadSrc.indexOf('aggP = this._reloadSalesAgg(true)'), '핵심 주문 요청을 먼저 내보낸 뒤 매출 뷰를 출발시킨다');
+  assert.ok(loadSrc.indexOf('aggP = this._reloadSalesAgg(true)') < loadSrc.indexOf('await ordersReq'), '매출 뷰는 주문 응답을 기다리지 않고 출발한다(12-17 실측: 12초 늦게 출발)');
   assert.match(loadSrc, /if \(!aggP\) aggP = this\._reloadSalesAgg\(true\)/, '주문 실패 때도 매출 집계는 독립 시도');
   assert.match(main, /Promise\.all\(\[this\.loadOrders\(\), this\.loadInitialData\(\), this\.loadMalls\(\)\]\)/, '초기 요청도 주문을 먼저 발사해야 함');
 });
